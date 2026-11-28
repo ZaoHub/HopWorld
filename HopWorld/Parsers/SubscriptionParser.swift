@@ -70,14 +70,12 @@ enum NodeLinkParser {
         let password = [parts.user, components.password].compactMap { $0 }.joined(separator: ":")
         guard !password.isEmpty else { throw ParserError.missingField("password") }
         guard (1...65535).contains(parts.port) else { throw ParserError.missingField("port") }
-        // Reject options we cannot preserve rather than silently changing the connection.
-        for key in ["obfs", "obfs-password", "mport"] where !(parts.query[key] ?? "").isEmpty {
-            throw ParserError.unsupportedOption("暂不支持 Hysteria2 参数：\(key)")
-        }
         return ProxyNode(
             name: parts.fragment ?? "\(parts.host):\(parts.port)",
             protocolType: .hysteria2, server: parts.host, port: parts.port,
-            password: password, security: .tls, sni: parts.query["sni"],
+            password: password,
+            hysteria2Options: try Hysteria2Options.parse(fields: parts.query),
+            security: .tls, sni: parts.query["sni"],
             alpn: parts.query["alpn"],
             allowInsecure: ["1", "true"].contains((parts.query["insecure"] ?? parts.query["allowInsecure"] ?? "0").lowercased()),
             pinnedCertSHA256: parts.query["pinSHA256"]

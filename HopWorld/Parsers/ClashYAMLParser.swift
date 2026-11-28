@@ -105,11 +105,10 @@ enum ClashYAMLParser {
 
         switch type {
         case "hysteria2", "hy2":
-            for key in ["obfs", "obfs-password", "ports"] where !(proxy[key] ?? "").isEmpty {
-                throw ParserError.unsupportedOption("暂不支持 Hysteria2 参数：\(key)")
-            }
             return ProxyNode(name: name, protocolType: .hysteria2, server: server, port: port,
-                             password: proxy["password"], security: .tls, sni: proxy["sni"] ?? proxy["servername"],
+                             password: proxy["password"],
+                             hysteria2Options: try Hysteria2Options.parse(fields: proxy),
+                             security: .tls, sni: proxy["sni"] ?? proxy["servername"],
                              alpn: proxy["alpn"], allowInsecure: proxy["skip-cert-verify"]?.lowercased() == "true",
                              pinnedCertSHA256: proxy["fingerprint"])
         case "vless":

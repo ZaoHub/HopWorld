@@ -28,6 +28,16 @@ enum ShareLinkExporter {
             if let sni = copy.sni { query.append(URLQueryItem(name: "sni", value: sni)) }
             if let alpn = copy.alpn { query.append(URLQueryItem(name: "alpn", value: alpn)) }
             if let pin = copy.pinnedCertSHA256 { query.append(URLQueryItem(name: "pinSHA256", value: pin)) }
+            if let options = copy.hysteria2Options {
+                if let obfs = options.obfs { query.append(URLQueryItem(name: "obfs", value: obfs)) }
+                if let obfsPassword = options.obfsPassword {
+                    query.append(URLQueryItem(name: "obfs-password", value: obfsPassword))
+                }
+                if let ports = options.ports { query.append(URLQueryItem(name: "mport", value: ports)) }
+                if let hop = options.hopIntervalSeconds {
+                    query.append(URLQueryItem(name: "hop-interval", value: String(hop)))
+                }
+            }
             components.queryItems = query
             return components.string
         case .masque:
