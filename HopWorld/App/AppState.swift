@@ -158,6 +158,47 @@ final class AppState: ObservableObject {
         }
     }
 
+    private var pendingTrafficWarnings: [SubscriptionTraffic.QuotaWarning] = []
+    private var presentingTrafficWarning = false
+
+    private func enqueueSubscriptionTrafficWarning(_ warning: SubscriptionTraffic.QuotaWarning) {
+        guard !isTerminating, subscription(for: warning.subscriptionID) != nil else { return }
+        pendingTrafficWarnings.append(warning)
+        Task { @MainActor [weak self] in self?.showNextSubscriptionTrafficWarning() }
+    }
+
+    private func showNextSubscriptionTrafficWarning() {
+        guard !isTerminating, !presentingTrafficWarning, !pendingTrafficWarnings.isEmpty else { return }
+        let warning = pendingTrafficWarnings.removeFirst()
+        let name = subscription(for: warning.subscriptionID)?.name ?? "订阅"
+        let used = ByteCountFormatter.string(fromByteCount: warning.used, countStyle: .decimal)
+        let limit = ByteCountFormatter.string(fromByteCount: warning.limit, countStyle: .decimal)
+        let title = "订阅流量预警"
+        let body = "「\(name)」本周期已用 \(used) / \(limit)，已达到 \(warning.percent)% 的预警阈值。"
+        presentMessage(title: title, body: body, announce: true, showDialog: false)
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = body
+        alert.addButton(withTitle: "知道了")
+        presentingTrafficWarning = true
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow, window.isVisible, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window) { [weak self] _ in
+                Task { @MainActor in self?.finishSubscriptionTrafficWarning() }
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            finishSubscriptionTrafficWarning()
+        }
+    }
+
+    private func finishSubscriptionTrafficWarning() {
+        presentingTrafficWarning = false
+        showNextSubscriptionTrafficWarning()
+    }
+
     func dismissToast() {
         toastMessage = nil
         toastHideTask?.cancel()
@@ -540,8 +581,12 @@ final class AppState: ObservableObject {
         return value
     }
 
-    func openNetworkHealthCenter(for nodeID: UUID) {
-        guard nodes.contains(where: { $0.id == nodeID }) else { return }
+    func openNetworkHealthCenter(for nodeID: UUID? = nil) {
+        if let nodeID {
+            guard nodes.contains(where: { $0.id == nodeID }) else { return }
+        } else {
+            networkHealthTab = .node
+        }
         viewingHealthNodeID = nodeID
         if networkHealthWindowController == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
@@ -1150,6 +1195,12 @@ final class AppState: ObservableObject {
             return await self.requireInternet(userInitiated: userInitiated)
         }
         load()
+        softwareRouter.onSubscriptionUsage = { [weak self] usage, id, nodeID, now in
+            self?.connection.recordSubscriptionUsage(usage, for: id, nodeID: nodeID, now: now)
+        }
+        connection.onSubscriptionTrafficWarning = { [weak self] warning in
+            self?.enqueueSubscriptionTrafficWarning(warning)
+        }
         bind()
         startCodexUsageMonitoring()
         NotificationCenter.default.publisher(for: .hopWorldWillTerminate)
@@ -3338,6 +3389,7 @@ final class AppState: ObservableObject {
         stopSoftwareRouteProbe()
         await softwareRouter.stop(forget: false)
         await connection.disconnect(settings: settings, reason: "退出应用")
+        await connection.flushSubscriptionTraffic()
         await automaticProbes?.value
         await testingCleanup.value
         await health.flush()
@@ -3846,20 +3898,20 @@ final class AppState: ObservableObject {
     }
 
     private func softwareRouteLanExitVerified() async -> Bool {
-        guard let port = softwareRouter.httpPort else { return false }
+        guard let port = (softwareRouter.probeHTTPPort ?? softwareRouter.httpPort) else { return false }
         let timeout = TimeInterval(max(3, settings.batchTestTimeoutSeconds))
         let info = await ExitIPTester.fetch(
             proxyHost: "127.0.0.1",
             proxyPort: port,
             timeout: timeout,
-            socksPort: softwareRouter.socksPort
+            socksPort: softwareRouter.probeHTTPPort == nil ? softwareRouter.socksPort : nil
         )
         let ip = info.ip?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return !ip.isEmpty
     }
 
     private func measureSoftwareRouteLiveLatencyMs() async -> Int? {
-        guard let port = softwareRouter.httpPort else { return nil }
+        guard let port = (softwareRouter.probeHTTPPort ?? softwareRouter.httpPort) else { return nil }
         let timeout = TimeInterval(max(2, softwareRouter.latencyFailoverMaxSeconds))
         var best: Int?
         for target in softwareRouter.selectedTargets {
@@ -3867,7 +3919,7 @@ final class AppState: ObservableObject {
                 target: target,
                 proxyHost: "127.0.0.1",
                 httpPort: port,
-                socksPort: softwareRouter.socksPort,
+                socksPort: softwareRouter.probeHTTPPort == nil ? softwareRouter.socksPort : nil,
                 timeout: timeout
             )
             if result.status == .ok, let ms = result.latencyMs {

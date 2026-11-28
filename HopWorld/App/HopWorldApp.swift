@@ -74,7 +74,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Task { @MainActor in self.installStatusMenuIfNeeded() }
+        Task { @MainActor in
+            self.installStatusMenuIfNeeded()
+            RouterIntegration.shared.resume()
+        }
         DockReopen.start()
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
