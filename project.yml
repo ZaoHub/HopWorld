@@ -90,8 +90,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: $(HOPWORLD_APP_ENTITLEMENTS)
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "2.0.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "2.1.0"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_STRICT_CONCURRENCY: minimal
     info:
       path: HopWorld/Info.plist
@@ -100,8 +100,8 @@ targets:
         CFBundleDisplayName: 跃界
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "2.0.1"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "2.1.0"
+        CFBundleVersion: "7"
         LSMinimumSystemVersion: "13.0"
         LSUIElement: false
         NSHighResolutionCapable: true
@@ -118,6 +118,8 @@ targets:
     sources:
       - path: HopWorldTunnel
       - path: HopWorldShared
+        excludes:
+          - RouterIntegration
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HOPWORLD_TUNNEL_BUNDLE_ID)
@@ -128,15 +130,15 @@ targets:
         CODE_SIGN_ENTITLEMENTS: $(HOPWORLD_TUNNEL_ENTITLEMENTS)
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../../../../Frameworks"
         SKIP_INSTALL: YES
-        MARKETING_VERSION: "2.0.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "2.1.0"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_STRICT_CONCURRENCY: minimal
     info:
       path: HopWorldTunnel/Info.plist
       properties:
         CFBundleDisplayName: 跃界 VPN
-        CFBundleShortVersionString: "2.0.1"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "2.1.0"
+        CFBundleVersion: "7"
         LSMinimumSystemVersion: "13.0"
         HopWorldAppGroupIdentifier: $(HOPWORLD_APP_GROUP)
         NSExtension:
@@ -171,6 +173,9 @@ targets:
         buildPhase: resources
       - path: HopWorldTests
       - path: HopWorldShared/TunSessionStatus.swift
+      - path: HopWorldShared/RouterIntegration
+        excludes:
+          - RouterSettingsView.swift
       - path: HopWorldTunSupervisor/TunSupervisor.swift
       - path: HopWorld/Services/ApplicationProxy
       - path: HopWorld/Services/Persistence
@@ -223,6 +228,7 @@ targets:
       - path: HopWorldIOS/App/Assets.xcassets
         buildPhase: resources
       - path: HopWorldIOS/Shared
+      - path: HopWorldShared/RouterIntegration
       - path: HopWorld/Parsers
       - path: HopWorld/Models/ProxyNode.swift
       - path: HopWorld/Models/Subscription.swift
@@ -231,6 +237,8 @@ targets:
       - path: HopWorld/Utilities/CryptoUtil.swift
       - path: HopWorld/Utilities/LatencyFormat.swift
       - path: HopWorld/Services/Security/KeychainStore.swift
+      - path: HopWorld/Services/Persistence/SubscriptionTraffic.swift
+      - path: HopWorld/Services/Xray/XrayStatsClient.swift
     dependencies:
       - target: HopWorldIOSTunnel
         embed: true
@@ -253,8 +261,8 @@ targets:
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)"
         OTHER_LDFLAGS: "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "1.0.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_STRICT_CONCURRENCY: minimal
 
   HopWorldIOSTunnel:
@@ -266,6 +274,8 @@ targets:
           - Info.plist
           - "**/*.entitlements"
       - path: HopWorldIOS/Shared/IOSAppGroup.swift
+      - path: HopWorld/Services/Persistence/SubscriptionTraffic.swift
+      - path: HopWorld/Services/Xray/XrayStatsClient.swift
     dependencies:
       - sdk: NetworkExtension.framework
     settings:
@@ -284,8 +294,8 @@ targets:
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)"
         OTHER_LDFLAGS: "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)"
         APPLICATION_EXTENSION_API_ONLY: YES
-        MARKETING_VERSION: "1.0.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_STRICT_CONCURRENCY: minimal
 
 schemes:
