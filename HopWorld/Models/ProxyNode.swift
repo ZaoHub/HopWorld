@@ -205,6 +205,107 @@ struct TuicOptions: Codable, Hashable, Sendable {
     var disableSNI: Bool?
 }
 
+/// Hysteria2 扩展：salamander 混淆、端口跳跃。有这些字段时走 sing-box。
+struct Hysteria2Options: Codable, Hashable, Sendable {
+    var obfs: String?
+    var obfsPassword: String?
+    /// Clash `ports` / 分享链接 `mport`，如 `40000-40015`。
+    var ports: String?
+    /// 秒；仅在配置了 `ports` 时有意义。
+    var hopIntervalSeconds: Int?
+
+    var isEmpty: Bool {
+        trimmed(obfs) == nil && trimmed(obfsPassword) == nil && trimmed(ports) == nil && hopIntervalSeconds == nil
+    }
+
+    var requiresSingBox: Bool {
+        trimmed(obfs) != nil || trimmed(obfsPassword) != nil || trimmed(ports) != nil
+    }
+
+    static func parse(fields: [String: String]) throws -> Hysteria2Options? {
+        let lower = Dictionary(uniqueKeysWithValues: fields.map { ($0.key.lowercased(), $0.value) })
+        var options = Hysteria2Options(
+            obfs: lower["obfs"],
+            obfsPassword: lower["obfs-password"] ?? lower["obfs_password"] ?? lower["obfspassword"],
+            ports: lower["ports"] ?? lower["mport"],
+            hopIntervalSeconds: Int(lower["hop-interval"] ?? lower["hop_interval"] ?? "")
+        )
+        options = try options.validated()
+        return options.isEmpty ? nil : options
+    }
+
+    func validated() throws -> Hysteria2Options {
+        var copy = self
+        let type = trimmed(copy.obfs)?.lowercased()
+        let password = trimmed(copy.obfsPassword)
+        let ports = trimmed(copy.ports)
+        if type != nil || password != nil {
+            let resolved = type ?? "salamander"
+            guard resolved == "salamander" else {
+                throw ParserError.unsupportedOption("暂不支持 Hysteria2 混淆类型：\(resolved)")
+            }
+            guard let password else {
+                throw ParserError.unsupportedOption("Hysteria2 salamander 混淆需要 obfs-password")
+            }
+            copy.obfs = "salamander"
+            copy.obfsPassword = password
+        } else {
+            copy.obfs = nil
+            copy.obfsPassword = nil
+        }
+        if let ports {
+            _ = try Self.singBoxServerPorts(ports)
+            copy.ports = ports
+        } else {
+            copy.ports = nil
+        }
+        if let hop = copy.hopIntervalSeconds {
+            guard hop > 0 else { throw ParserError.unsupportedOption("Hysteria2 hop-interval 必须为正整数秒") }
+            guard copy.ports != nil else {
+                throw ParserError.unsupportedOption("Hysteria2 hop-interval 需要同时配置 ports / mport")
+            }
+        }
+        return copy
+    }
+
+    func applyToSingBoxOutbound(_ outbound: inout [String: Any]) throws {
+        let options = try validated()
+        if let password = options.obfsPassword {
+            outbound["obfs"] = ["type": "salamander", "password": password]
+        }
+        if let ports = options.ports {
+            outbound["server_ports"] = try Self.singBoxServerPorts(ports)
+        }
+        if let hop = options.hopIntervalSeconds {
+            outbound["hop_interval"] = "\(hop)s"
+        }
+    }
+
+    /// sing-box 使用 `40000:40015`；Clash / 分享链接常见 `40000-40015`。
+    static func singBoxServerPorts(_ raw: String) throws -> [String] {
+        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { throw ParserError.unsupportedOption("Hysteria2 ports 不能为空") }
+        return try parts.map { part in
+            let normalized = part.replacingOccurrences(of: "-", with: ":")
+            let ends = normalized.split(separator: ":").map(String.init)
+            guard (1...2).contains(ends.count),
+                  ends.allSatisfy({ Int($0).map { (1...65535).contains($0) } == true }) else {
+                throw ParserError.unsupportedOption("Hysteria2 ports 格式无效：\(part)")
+            }
+            if ends.count == 2, let a = Int(ends[0]), let b = Int(ends[1]), a > b {
+                throw ParserError.unsupportedOption("Hysteria2 ports 范围无效：\(part)")
+            }
+            return ends.joined(separator: ":")
+        }
+    }
+
+    private func trimmed(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+}
+
 struct WireGuardOptions: Codable, Hashable, Sendable {
     var privateKey: String?
     var addresses: [String]
@@ -234,6 +335,7 @@ struct ProxyNode: Identifiable, Codable, Hashable, Sendable {
     var masqueHeaders: [String: String]?
     var masqueRemoteDNS: [String]?
     var tuicOptions: TuicOptions?
+    var hysteria2Options: Hysteria2Options?
     var wireGuardOptions: WireGuardOptions?
     var httpHeaders: [String: String]?
     var method: String?
@@ -303,6 +405,7 @@ struct ProxyNode: Identifiable, Codable, Hashable, Sendable {
         masqueHeaders: [String: String]? = nil,
         masqueRemoteDNS: [String]? = nil,
         tuicOptions: TuicOptions? = nil,
+        hysteria2Options: Hysteria2Options? = nil,
         wireGuardOptions: WireGuardOptions? = nil,
         httpHeaders: [String: String]? = nil,
         method: String? = nil,
@@ -356,6 +459,7 @@ struct ProxyNode: Identifiable, Codable, Hashable, Sendable {
         self.masqueHeaders = masqueHeaders
         self.masqueRemoteDNS = masqueRemoteDNS
         self.tuicOptions = tuicOptions
+        self.hysteria2Options = hysteria2Options
         self.wireGuardOptions = wireGuardOptions
         self.httpHeaders = httpHeaders
         self.method = method
