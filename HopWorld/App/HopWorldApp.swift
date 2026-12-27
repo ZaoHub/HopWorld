@@ -5,6 +5,7 @@ import SwiftUI
 enum HopWorldMain {
     static func main() {
         LabUtilityProcess.runIfInvoked()
+        HopWorldSingleInstance.exitIfAlreadyRunning()
         HopWorldApp.main()
     }
 }

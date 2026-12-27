@@ -1,4 +1,5 @@
 import Foundation
+import CFNetwork
 
 struct FetchResponse: Sendable {
     var url: URL
@@ -6,6 +7,7 @@ struct FetchResponse: Sendable {
     var data: Data
     var etag: String?
     var lastModified: String?
+    var userInfo: ProviderTraffic?
     var notModified: Bool
     var usedTemporaryProxy = false
 }
@@ -32,6 +34,7 @@ enum SubscriptionFetcherError: LocalizedError, Sendable {
 }
 
 actor SubscriptionFetcher {
+    static let alternateProfileAgent = "Shadowrocket/1992"
     /// 首选 HopWorld。面板把 User-Agent 当白名单并拒绝时，再按常见客户端依次尝试。
     static let subscriptionUserAgents = [
         "HopWorld/1.0",
@@ -39,7 +42,7 @@ actor SubscriptionFetcher {
         "clash/1.18.0",
         "v2rayN/6.45",
         "Shadowsocks/4.4.1.0",
-        "Shadowrocket/1992",
+        alternateProfileAgent,
         "sing-box/1.11.0",
         "Quantumult X/1.4.1",
         "Surge/5.0",
@@ -48,8 +51,10 @@ actor SubscriptionFetcher {
         "v2rayNG/1.9.34"
     ]
     private let session: URLSession
+    private let alternateProfile: Bool
 
-    init(session: URLSession? = nil) {
+    init(session: URLSession? = nil, alternateProfile: Bool = false) {
+        self.alternateProfile = alternateProfile
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 45
@@ -66,6 +71,13 @@ actor SubscriptionFetcher {
         self.session = session ?? URLSession(configuration: config)
     }
 
+    /// Request one other representation of the same URL. Never send validators
+    /// from the primary representation or walk the whole client list again.
+    func fetchAlternateProfile(urlString: String, fallbackNodes: [ProxyNode]) async throws -> FetchResponse {
+        try await SubscriptionFetcher(session: session, alternateProfile: true)
+            .fetch(urlString: urlString, fallbackNodes: fallbackNodes)
+    }
+
     func fetch(
         urlString: String,
         etag: String? = nil,
@@ -80,7 +92,7 @@ actor SubscriptionFetcher {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue(
-            Self.subscriptionUserAgents[0],
+            alternateProfile ? Self.alternateProfileAgent : Self.subscriptionUserAgents[0],
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue("text/plain,*/*", forHTTPHeaderField: "Accept")
@@ -109,6 +121,10 @@ actor SubscriptionFetcher {
             return try await fetchCleartext(request)
         } catch {
             try Task.checkCancellation()
+            // URLSession can still hit the system HTTPS proxy (CFNetwork 310) after the bypass dictionary.
+            if Self.isSystemProxyFailure(error) {
+                return try await fetchBypassingSystemProxy(request, fallbackNodes: fallbackNodes)
+            }
             guard Self.shouldTryTemporaryProxy(error), !fallbackNodes.isEmpty else {
                 if (error as? URLError)?.code == .timedOut { throw SubscriptionFetcherError.timeout }
                 throw error
@@ -120,7 +136,10 @@ actor SubscriptionFetcher {
             throw SubscriptionFetcherError.httpError(-1)
         }
 
-        if http.statusCode == 400, Self.rejectsClientFlag(data), let retry = Self.retryRequest(request) {
+        // Cloudflare / 面板常对未知 UA 回 403/415；部分面板用 400 + unsupported client flag。
+        // 与 iOS 一致：换下一个常见客户端 UA 再试，名单用尽才失败。
+        if !alternateProfile, Self.shouldRetryUserAgent(statusCode: http.statusCode, data: data),
+           let retry = Self.retryRequest(request) {
             return try await load(retry, fallbackNodes: fallbackNodes)
         }
 
@@ -135,6 +154,11 @@ actor SubscriptionFetcher {
 
     private static func rejectsClientFlag(_ data: Data) -> Bool {
         String(data: data, encoding: .utf8)?.lowercased().contains("unsupported client flag") == true
+    }
+
+    private static func shouldRetryUserAgent(statusCode: Int, data: Data) -> Bool {
+        if statusCode == 403 || statusCode == 415 { return true }
+        return statusCode == 400 && rejectsClientFlag(data)
     }
 
     /// 当前标识被拒绝时换成下一个常见客户端；名单用尽则不再请求。
@@ -161,6 +185,7 @@ actor SubscriptionFetcher {
                 data: Data(),
                 etag: etag,
                 lastModified: lastModified,
+                userInfo: ProviderTraffic.parse(header: http.value(forHTTPHeaderField: "subscription-userinfo") ?? ""),
                 notModified: true
             )
         }
@@ -179,8 +204,19 @@ actor SubscriptionFetcher {
             data: data,
             etag: http.value(forHTTPHeaderField: "ETag"),
             lastModified: http.value(forHTTPHeaderField: "Last-Modified"),
+            userInfo: ProviderTraffic.parse(header: http.value(forHTTPHeaderField: "subscription-userinfo") ?? ""),
             notModified: false
         )
+    }
+
+    /// kCFErrorHTTPSProxyConnectionFailure. The system proxy socket failed; retry outside URLSession.
+    static func isSystemProxyFailure(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == (kCFErrorDomainCFNetwork as String), nsError.code == 310 { return true }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isSystemProxyFailure(underlying)
+        }
+        return false
     }
 
     static func shouldTryTemporaryProxy(_ error: Error) -> Bool {
@@ -200,6 +236,24 @@ actor SubscriptionFetcher {
             }
             return ($0.lastLatency ?? Int.max) < ($1.lastLatency ?? Int.max)
         }.prefix(3))
+    }
+
+    /// Curl with `--noproxy *`. If that also fails, use a node only when the error is a transport failure.
+    private func fetchBypassingSystemProxy(
+        _ request: URLRequest,
+        fallbackNodes: [ProxyNode]
+    ) async throws -> FetchResponse {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("HopWorld-subscription-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do {
+            return try await fetchUsingCurl(request, proxyPort: nil, directory: directory)
+        } catch {
+            try Task.checkCancellation()
+            guard Self.shouldTryTemporaryProxy(error), !fallbackNodes.isEmpty else { throw error }
+            return try await fetchThroughTemporaryProxy(request, nodes: fallbackNodes, directError: error)
+        }
     }
 
     private func fetchThroughTemporaryProxy(
@@ -271,8 +325,8 @@ actor SubscriptionFetcher {
             guard let colon = line.firstIndex(of: ":") else { continue }
             fields[String(line[..<colon]).lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
-        if status == 400,
-           Self.rejectsClientFlag((try? Data(contentsOf: body)) ?? Data()),
+        let bodyData = (try? Data(contentsOf: body)) ?? Data()
+        if !alternateProfile, Self.shouldRetryUserAgent(statusCode: status, data: bodyData),
            let retry = Self.retryRequest(request) {
             return try await fetchUsingCurl(retry, proxyPort: proxyPort, directory: directory)
         }
@@ -282,6 +336,7 @@ actor SubscriptionFetcher {
         return FetchResponse(url: url, statusCode: status, data: data,
                              etag: status == 304 ? request.value(forHTTPHeaderField: "If-None-Match") : fields["etag"],
                              lastModified: status == 304 ? request.value(forHTTPHeaderField: "If-Modified-Since") : fields["last-modified"],
+                             userInfo: ProviderTraffic.parse(header: fields["subscription-userinfo"] ?? ""),
                              notModified: status == 304, usedTemporaryProxy: proxyPort != nil)
     }
 }

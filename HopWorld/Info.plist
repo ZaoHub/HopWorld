@@ -21,26 +21,130 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.0.1</string>
+	<string>3.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>8</string>
 	<key>HopWorldAppGroupIdentifier</key>
 	<string>$(HOPWORLD_APP_GROUP)</string>
+	<key>HopWorldExchangeSigningKeys</key>
+	<string>$(HOPWORLD_EXCHANGE_SIGNING_KEYS)</string>
+	<key>HopWorldPluginAppleTeam</key>
+	<string>$(HOPWORLD_PLUGIN_APPLE_TEAM)</string>
+	<key>HopWorldPluginCatalog</key>
+	<array>
+		<dict>
+			<key>id</key>
+			<string>com.hopworld.location</string>
+			<key>name</key>
+			<string>HopWorld-Location</string>
+			<key>permissions</key>
+			<array>
+				<string>connection.events.read</string>
+				<string>network.egress.read</string>
+				<string>browser.test</string>
+			</array>
+			<key>publisher</key>
+			<string>HopWorld</string>
+			<key>repository</key>
+			<string>$(HOPWORLD_LOCATION_RELEASE_REPOSITORY)</string>
+			<key>defaultPermissions</key>
+			<array><string>connection.events.read</string><string>network.egress.read</string></array>
+			<key>managedPermissions</key>
+			<array><string>browser.test</string></array>
+			<key>requiredManifestPermissions</key>
+			<array><string>connection.events.read</string><string>network.egress.read</string><string>browser.test</string></array>
+			<key>hostCapabilities</key>
+			<array><string>routes.regions.v2</string><string>location.execution.v2</string></array>
+			<key>requiredCapabilities</key>
+			<array>
+				<string>location.routes.v2</string>
+				<string>location.browser.v2</string>
+				<string>location.fixed.v2</string>
+				<string>location.mac.v2</string>
+				<string>location.check.v2</string>
+				<string>ui.panels.v1</string>
+			</array>
+			<key>signingKeysSetting</key>
+			<string>HopWorldPluginSigningKeys</string>
+			<key>teamSetting</key>
+			<string>HopWorldPluginAppleTeam</string>
+			<key>uiRoutes</key>
+			<array>
+				<string>location.overview</string>
+				<string>location.settings</string>
+			</array>
+		</dict>
+		<dict>
+			<key>id</key>
+			<string>org.hopworld.exchange</string>
+			<key>name</key>
+			<string>HopWorld-Exchange</string>
+			<key>permissions</key>
+			<array>
+				<string>exchange.network</string>
+				<string>exchange.secure_storage</string>
+				<string>nodes.register</string>
+				<string>connections.request</string>
+				<string>ui.register</string>
+			</array>
+			<key>publisher</key>
+			<string>HopWorld</string>
+			<key>repository</key>
+			<string>$(HOPWORLD_EXCHANGE_RELEASE_REPOSITORY)</string>
+			<key>requiredCapabilities</key>
+			<array>
+				<string>exchange.policy.v1</string>
+			</array>
+			<key>requiresAllPermissions</key>
+			<true/>
+			<key>signingKeysSetting</key>
+			<string>HopWorldExchangeSigningKeys</string>
+			<key>teamSetting</key>
+			<string>HopWorldPluginAppleTeam</string>
+			<key>uiRoutes</key>
+			<array>
+				<string>exchange.overview</string>
+			</array>
+		</dict>
+	</array>
+	<key>HopWorldPluginSigningKeys</key>
+	<string>$(HOPWORLD_PLUGIN_SIGNING_KEYS)</string>
+	<key>HopWorldSafariLocationGroup</key>
+	<string>$(HOPWORLD_SAFARI_LOCATION_GROUP)</string>
 	<key>HopWorldSystemVPNEnabled</key>
 	<string>$(HOPWORLD_SYSTEM_VPN)</string>
 	<key>HopWorldTunnelBundleIdentifier</key>
 	<string>$(HOPWORLD_TUNNEL_BUNDLE_ID)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<key>LSUIElement</key>
 	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>speedtest1.online.sh.cn</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>在你启用 Codex 通知后，跃界通过“信息”向所选收件人发送重置提醒。</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 HopWorld</string>
+	<key>NSLocationUsageDescription</key>
+	<string>仅在你点击「检测系统位置」时读取一次 Mac 定位，与目标坐标在本机比较。跃界不会上传或保存该位置。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>仅在你点击「检测系统位置」时读取一次 Mac 定位，与目标坐标在本机比较。跃界不会上传或保存该位置。</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>按你的选择阻止指定应用的 UDP 直连，或仅允许 Claude 连接跃界专用代理。断开节点后仍生效。</string>
 </dict>
 </plist>

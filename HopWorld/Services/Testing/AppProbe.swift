@@ -189,6 +189,26 @@ extension AppSettings {
     }
 }
 
+enum AppProbeOutcome: Equatable, Sendable {
+    case untested, passed, failed
+
+    var label: String {
+        switch self {
+        case .untested: return "未测试"
+        case .passed: return "通过"
+        case .failed: return "未通过"
+        }
+    }
+
+    init(_ status: AppProbeResult.Status) {
+        switch status {
+        case .ok: self = .passed
+        case .failed: self = .failed
+        case .untested, .testing: self = .untested
+        }
+    }
+}
+
 enum AppProbePhase: Equatable, Sendable {
     case idle
     case running
@@ -225,6 +245,44 @@ struct AppProbeResult: Identifiable, Equatable, Sendable {
     }
 }
 
+struct AppProbeSummary: Sendable {
+    let latencies: [String: Int]
+    let testedIDs: Set<String>
+    let measuredAt: Date?
+    var exit: SoftwareRouteExit?
+    var passedIDs: Set<String> { Set(latencies.keys) }
+    var okCount: Int { latencies.count }
+    var bestLatencyMs: Int? { latencies.values.min() }
+
+    init(results: [AppProbeResult], exit: SoftwareRouteExit? = nil) {
+        var measured: [String: Int] = [:]
+        var tested = Set<String>()
+        for result in results where result.status == .ok || result.status == .failed {
+            tested.insert(result.id)
+            if result.status == .ok, let ms = result.latencyMs { measured[result.id] = ms }
+        }
+        self.latencies = measured
+        self.testedIDs = tested
+        // A batch can finish well after an individual node was measured.
+        self.measuredAt = results.compactMap(\.testedAt).max()
+        self.exit = exit
+    }
+
+    func store(on node: inout ProxyNode, at date: Date) {
+        guard !testedIDs.isEmpty else { return }
+        var history = node.appProbeHistory ?? [:]
+        for id in testedIDs {
+            history[id] = Array((history[id, default: []] + [latencies[id] != nil]).suffix(10))
+        }
+        node.appProbeHistory = history
+        node.appProbeLatencies = latencies
+        node.lastAppProbePassedIDs = passedIDs
+        node.lastAppProbeOkCount = okCount
+        node.lastAppProbeLatency = bestLatencyMs
+        node.lastAppProbeDate = date
+    }
+}
+
 enum AppProbeRunner {
     private static let browserUA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
@@ -235,11 +293,18 @@ enum AppProbeRunner {
         httpPort: Int,
         socksPort: Int? = nil,
         timeout: TimeInterval = 4,
+        route: NodeProbeRoute? = nil,
         onUpdate: @MainActor @escaping (AppProbeResult) -> Void
     ) async {
         // Refill a bounded pool instead of spawning a process for every configured app at once.
         await BatchProbeScheduler.run(targets, concurrency: 8) { target in
-            await probeOne(
+            if let route {
+                let (_, result) = await route.probe(timeout: timeout, success: { $0.status == .ok }) { port, budget in
+                    await probeOne(target: target, proxyHost: proxyHost, httpPort: port, socksPort: nil, timeout: budget)
+                }
+                return result
+            }
+            return await probeOne(
                 target: target,
                 proxyHost: proxyHost,
                 httpPort: httpPort,
@@ -347,28 +412,56 @@ extension AppSettings {
         }
     }
     var ruleAppProbeTargets: [AppProbeTarget] {
-        proxyApplications.map { application -> AppProbeTarget in
+        proxyApplications.map { application in
             if let configured = installedAppProbes.first(where: { $0.id == application.id }),
                let target = configured.target {
                 return target
             }
-            let identifier = Bundle(path: application.path)?.bundleIdentifier ?? ""
-            let name = (application.name + " " + identifier).lowercased()
-            let service: AppProbeTarget?
-            if name.contains("chatgpt") || name.contains("openai") || name.contains("codex") { service = .chatgpt }
-            else if name.contains("cursor") {
-                return .application(path: application.path, name: application.name, url: URL(string: "https://cursor.com/"))
-            }
-            else if name.contains("github") { service = .github }
-            else if name.contains("youtube") { service = .youtube }
-            else if name.contains("twitter") { service = .twitter }
-            else if name.contains("claude") || name.contains("anthropic") { service = .claude }
-            else if name.contains("tiktok") { service = .tiktok }
-            else if name.contains("cloudflare") { service = .cloudflare }
-            else if name.contains("chrome") || name.contains("safari") || name.contains("firefox") { service = .google }
-            else { service = nil }
-            guard let service else { return .application(path: application.path, name: application.name, url: nil) }
-            return .application(path: application.path, name: application.name, url: service.probeURL)
+            return defaultRuleProbeTarget(for: application)
         }
+    }
+
+    /// 没有内置探测地址的按应用代理名单成员。填写后仍留在此列，便于改地址。
+    var ruleApplicationsWithoutDefaultProbeEndpoint: [ProxyApplication] {
+        proxyApplications.filter { defaultRuleProbeTarget(for: $0).probeURLs.isEmpty }
+    }
+
+    func ruleAppProbeEndpoint(for application: ProxyApplication) -> String {
+        installedAppProbes.first { $0.id == application.id }?.endpoint ?? ""
+    }
+
+    mutating func setRuleAppProbeEndpoint(for application: ProxyApplication, endpoint: String) {
+        if let index = installedAppProbes.firstIndex(where: { $0.id == application.id }) {
+            installedAppProbes[index].application = application
+            installedAppProbes[index].endpoint = endpoint
+        } else {
+            installedAppProbes.append(InstalledAppProbe(application: application, endpoint: endpoint))
+        }
+    }
+
+    func defaultRuleProbeTarget(for application: ProxyApplication) -> AppProbeTarget {
+        let identifier = Bundle(path: application.path)?.bundleIdentifier ?? ""
+        let name = (application.name + " " + identifier).lowercased()
+        let service: AppProbeTarget?
+        if name.contains("chatgpt") || name.contains("openai") || name.contains("codex") { service = .chatgpt }
+        else if name.contains("cursor") {
+            return .application(path: application.path, name: application.name, url: URL(string: "https://cursor.com/"))
+        }
+        else if name.contains("github") { service = .github }
+        else if name.contains("youtube") { service = .youtube }
+        else if name.contains("twitter") { service = .twitter }
+        else if name.contains("claude") || name.contains("anthropic") { service = .claude }
+        else if name.contains("telegram") {
+            return .application(path: application.path, name: application.name, url: URL(string: "https://telegram.org/"))
+        }
+        else if name.contains("grok") {
+            return .application(path: application.path, name: application.name, url: URL(string: "https://grok.com/"))
+        }
+        else if name.contains("tiktok") { service = .tiktok }
+        else if name.contains("cloudflare") { service = .cloudflare }
+        else if name.contains("chrome") || name.contains("safari") || name.contains("firefox") { service = .google }
+        else { service = nil }
+        guard let service else { return .application(path: application.path, name: application.name, url: nil) }
+        return .application(path: application.path, name: application.name, url: service.probeURL)
     }
 }

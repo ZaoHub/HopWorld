@@ -82,6 +82,10 @@ enum LocalNetworkSpeedTest {
     }
 
     private static let nodeArchive = "node-v20.18.1-darwin-arm64.tar.gz"
+    static let telecomHost = "speedtest1.online.sh.cn"
+    /// shortcut: 证书校验失败后 6 小时内改走明文，避免每次握手都把信任失败打进控制台。到点再试 HTTPS，恢复后自己切回去。
+    static let telecomHTTPFallback: TimeInterval = 6 * 60 * 60
+    static let telecomHTTPUntilKey = "networkTools.telecomHTTPUntil"
     private static let telecomUpload = URL(string: "https://speedtest1.online.sh.cn:8080/speedtest/upload.php")!
     private static let telecomDownload = URL(string: "https://speedtest1.online.sh.cn:8080/speedtest/random4000x4000.jpg")!
 
@@ -293,18 +297,20 @@ enum LocalNetworkSpeedTest {
             reporting = nil
         }
         let configuration = directConfiguration()
+        let downloadURL = await preferWorkingTelecom(line.downloadURL)
+        let uploadURL = await preferWorkingTelecom(line.uploadURL)
         var report = Report(
             local: local, source: line.name,
             downloadMbps: nil, downloadBytes: 0, downloadSeconds: 0, downloadError: nil,
             uploadSource: line.uploadName, uploadMbps: nil, uploadBytes: 0, uploadSeconds: 0, uploadError: nil
         )
-        let download = await transfer(kind: "下行", name: line.name, url: line.downloadURL, upload: false, configuration: configuration, onUpdate: reporting)
+        let download = await transfer(kind: "下行", name: line.name, url: downloadURL, upload: false, configuration: configuration, onUpdate: reporting)
         report.downloadMbps = download.mbps
         report.downloadBytes = download.bytes
         report.downloadSeconds = download.seconds
         report.downloadError = download.error
         report.downloadWave = download.wave
-        let upload = await transfer(kind: "上行", name: line.uploadName, url: line.uploadURL, upload: true, configuration: configuration, onUpdate: reporting)
+        let upload = await transfer(kind: "上行", name: line.uploadName, url: uploadURL, upload: true, configuration: configuration, onUpdate: reporting)
         report.uploadMbps = upload.mbps
         report.uploadBytes = upload.bytes
         report.uploadSeconds = upload.seconds
@@ -568,6 +574,127 @@ enum LocalNetworkSpeedTest {
 
     private static func isInterfaceName(_ value: String) -> Bool {
         !value.isEmpty && value.count <= 16 && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// 还在明文回退窗口内就用 HTTP。否则先试一次 HTTPS：证书坏了就记下窗口，好了就继续加密。
+    static func preferWorkingTelecom(_ url: URL, now: Date = Date(), defaults: UserDefaults = .standard) async -> URL {
+        guard url.host?.lowercased() == telecomHost else { return url }
+        if telecomScheme(until: telecomHTTPUntil(defaults: defaults), now: now) == "http" {
+            return telecomURL(url, scheme: "http")
+        }
+        switch await TelecomProbeGate.shared.result(now: now, defaults: defaults) {
+        case .httpsWorks:
+            rememberTelecomHTTPS(defaults: defaults)
+            return telecomURL(url, scheme: "https")
+        case .trustFailed:
+            rememberTelecomTrustFailure(at: now, defaults: defaults)
+            return telecomURL(url, scheme: "http")
+        case .inconclusive:
+            return telecomURL(url, scheme: "https")
+        }
+    }
+
+    static func telecomScheme(until deadline: Date?, now: Date) -> String {
+        if let deadline, deadline > now { return "http" }
+        return "https"
+    }
+
+    static func telecomURL(_ url: URL, scheme: String) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.host?.lowercased() == telecomHost else { return url }
+        parts.scheme = scheme
+        return parts.url ?? url
+    }
+
+    static func isTelecomTrustFailure(_ error: Error) -> Bool {
+        let codes: Set<URLError.Code> = [
+            .secureConnectionFailed,
+            .serverCertificateHasBadDate,
+            .serverCertificateUntrusted,
+            .serverCertificateHasUnknownRoot,
+            .serverCertificateNotYetValid
+        ]
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain, codes.contains(URLError.Code(rawValue: ns.code)) { return true }
+        guard let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying !== ns else { return false }
+        return isTelecomTrustFailure(underlying)
+    }
+
+    static func telecomHTTPUntil(defaults: UserDefaults = .standard) -> Date? {
+        defaults.object(forKey: telecomHTTPUntilKey) as? Date
+    }
+
+    static func rememberTelecomTrustFailure(at now: Date = Date(), defaults: UserDefaults = .standard) {
+        defaults.set(now.addingTimeInterval(telecomHTTPFallback), forKey: telecomHTTPUntilKey)
+    }
+
+    static func rememberTelecomHTTPS(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: telecomHTTPUntilKey)
+    }
+
+    private enum TelecomProbe {
+        case httpsWorks
+        case trustFailed
+        case inconclusive
+    }
+
+    private final class TelecomProbeGate: @unchecked Sendable {
+        static let shared = TelecomProbeGate()
+        private let lock = NSLock()
+        private final class Box: @unchecked Sendable {
+            let task: Task<TelecomProbe, Never>
+            init(_ task: Task<TelecomProbe, Never>) { self.task = task }
+        }
+        private var inflight: Box?
+
+        func result(now: Date, defaults: UserDefaults) async -> TelecomProbe {
+            let box = begin(now: now, defaults: defaults)
+            let value = await box.task.value
+            finish(box)
+            return value
+        }
+
+        private func begin(now: Date, defaults: UserDefaults) -> Box {
+            lock.lock()
+            defer { lock.unlock() }
+            if let inflight { return inflight }
+            let box = Box(Task {
+                let outcome = await probeTelecomHTTPS()
+                switch outcome {
+                case .httpsWorks: rememberTelecomHTTPS(defaults: defaults)
+                case .trustFailed: rememberTelecomTrustFailure(at: now, defaults: defaults)
+                case .inconclusive: break
+                }
+                return outcome
+            })
+            inflight = box
+            return box
+        }
+
+        private func finish(_ box: Box) {
+            lock.lock()
+            defer { lock.unlock() }
+            if inflight === box { inflight = nil }
+        }
+    }
+
+    private static func probeTelecomHTTPS() async -> TelecomProbe {
+        let config = directConfiguration()
+        config.timeoutIntervalForRequest = 4
+        config.timeoutIntervalForResource = 4
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: telecomDownload)
+        request.timeoutInterval = 4
+        do {
+            let (_, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, (200...399).contains(http.statusCode) else {
+                return .inconclusive
+            }
+            return .httpsWorks
+        } catch {
+            return isTelecomTrustFailure(error) ? .trustFailed : .inconclusive
+        }
     }
 
     private static func directConfiguration() -> URLSessionConfiguration {

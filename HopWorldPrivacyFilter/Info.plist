@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundleDisplayName</key><string>HopWorld 应用网络保护</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundlePackageType</key><string>SYSX</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>NSSystemExtensionUsageDescription</key><string>按你的选择阻止指定应用的 UDP 直连，或仅允许 Claude 连接跃界专用代理。断开节点后仍生效。</string>
+    <key>NetworkExtension</key>
+    <dict>
+        <key>NEMachServiceName</key><string>$(TeamIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).service</string>
+        <key>NEProviderClasses</key>
+        <dict>
+            <key>com.apple.networkextension.filter-data</key><string>$(PRODUCT_MODULE_NAME).ClaudeFilterProvider</string>
+        </dict>
+    </dict>
+</dict>
+</plist>

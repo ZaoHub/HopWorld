@@ -126,53 +126,65 @@ private final class TCPConnectionProbe: @unchecked Sendable {
     }
 }
 
-enum DNSTester {
-    static func resolve(host: String) async -> (latency: Int?, ipv4: String?, ipv6: String?) {
-        // Skip DNS for literal IPs.
-        if host.split(separator: ".").allSatisfy({ Int($0) != nil }) || host.contains(":") {
-            return (0, host.contains(":") ? nil : host, host.contains(":") ? host : nil)
-        }
+/// Only resolve the proxy's own hostname. Destination DNS stays inside the tunnel.
+/// A slow resolver must never block core startup, cancellation or the main actor.
+enum BridgeAddresses {
+    private static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 6
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
 
-        let start = Date()
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                var hints = addrinfo(
-                    ai_flags: AI_ADDRCONFIG,
-                    ai_family: AF_INET, // IPv4 first — faster for proxy latency probe
-                    ai_socktype: SOCK_STREAM,
-                    ai_protocol: 0,
-                    ai_addrlen: 0,
-                    ai_canonname: nil,
-                    ai_addr: nil,
-                    ai_next: nil
-                )
-                var resultPtr: UnsafeMutablePointer<addrinfo>?
-                let status = getaddrinfo(host, nil, &hints, &resultPtr)
-                defer { if let resultPtr { freeaddrinfo(resultPtr) } }
+    static func eligible(_ node: ProxyNode) -> Bool {
+        (node.protocolType == .anytls || node.protocolType == .hysteria2)
+            && SingBoxConnectionConfig.requiresSingBox(node)
+            && !node.server.isEmpty && IPv4Address(node.server) == nil && IPv6Address(node.server) == nil
+            && !NodeConfigChecker.isLoopbackOrPrivateHost(node.server)
+    }
 
-                guard status == 0, let first = resultPtr else {
-                    continuation.resume(returning: (nil, nil, nil))
-                    return
-                }
-
-                var ipv4: String?
-                var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                if getnameinfo(
-                    first.pointee.ai_addr,
-                    first.pointee.ai_addrlen,
-                    &hostBuffer,
-                    socklen_t(hostBuffer.count),
-                    nil,
-                    0,
-                    NI_NUMERICHOST
-                ) == 0 {
-                    ipv4 = String(cString: hostBuffer)
-                }
-
-                let ms = Int(Date().timeIntervalSince(start) * 1000)
-                continuation.resume(returning: (ms, ipv4, nil))
+    static func resolve(_ nodes: [ProxyNode]) async -> [String: [String]] {
+        let hosts = Set(nodes.filter(eligible).map(\.server))
+        guard !hosts.isEmpty, !Task.isCancelled else { return [:] }
+        let replies = AsyncStream<(String, [String])> { continuation in
+            let operations = hosts.map { host in
+                BlockOperation { continuation.yield((host, ipv4Answers(host))) }
             }
+            continuation.onTermination = { _ in operations.forEach { $0.cancel() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(800)) { continuation.finish() }
+            queue.addOperations(operations, waitUntilFinished: false)
         }
+        var result: [String: [String]] = [:]
+        var pending = hosts.count
+        for await (host, addresses) in replies {
+            if addresses.count > 1 { result[host] = addresses }
+            pending -= 1
+            if pending == 0 { break }
+        }
+        return result
+    }
+
+    private static func ipv4Answers(_ host: String) -> [String] {
+        var hints = addrinfo()
+        hints.ai_flags = AI_ADDRCONFIG
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var head: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &head) == 0, let first = head else { return [] }
+        defer { freeaddrinfo(first) }
+        var answers: [String] = []
+        var cursor = head
+        while let entry = cursor {
+            let item = entry.pointee
+            cursor = item.ai_next
+            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard getnameinfo(item.ai_addr, item.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let ip = String(cString: buffer)
+            guard !NodeConfigChecker.isLoopbackOrPrivateHost(ip), !ip.hasPrefix("169.254."),
+                  !ip.hasPrefix("198.18."), !ip.hasPrefix("198.19."), !ip.hasPrefix("0.") else { return [] }
+            if !answers.contains(ip) { answers.append(ip) }
+        }
+        return answers
     }
 }
 
@@ -402,7 +414,9 @@ enum ProxyHTTPTester {
         switch status {
         case 5, 6: return "探测地址 DNS 解析失败"
         case 7: return "无法连接本地测试代理"
-        case 35: return "HTTPS/TLS 握手失败"
+        case 35, 55, 56:
+            if let specific = specificProxyFailure(in: diagnostic) { return specific }
+            return status == 35 ? "HTTPS/TLS 握手失败" : "连接中断或被重置"
         case 51, 60:
             let detail = diagnostic.lowercased()
             if detail.contains("no alternative certificate subject name matches") ||
@@ -411,9 +425,43 @@ enum ProxyHTTPTester {
             }
             return "HTTPS 证书校验失败"
         case 52: return "连接关闭，未收到响应"
-        case 55, 56: return "连接中断或被重置"
         default: return "HTTPS 探测失败（curl 错误码 \(status)）"
         }
+    }
+
+    /// Shared by curl stderr and core logs. Nil means the text has no recognized cause.
+    static func specificProxyFailure(in text: String) -> String? {
+        let detail = text.lowercased()
+        if detail.contains("x509:") || detail.contains("unknown authority") { return "节点 TLS 证书校验失败" }
+        if detail.contains("authentication failed") || detail.contains("invalid user")
+            || detail.contains("invalid password") || detail.contains("bad password")
+            || detail.contains("auth_failed") || detail.contains("auth failed") {
+            return "节点认证失败（密码或用户不匹配）"
+        }
+        if detail.contains("reality") && (detail.contains("invalid") || detail.contains("failed") || detail.contains("verification")) {
+            return "REALITY 校验失败"
+        }
+        if detail.contains("connection refused") { return "节点端口拒绝连接" }
+        if detail.contains("connection reset") { return "代理连接被重置（远端或中间网络）" }
+        if detail.contains("no such host") { return "节点地址解析失败" }
+        if detail.contains("network is unreachable") || detail.contains("no route to host") || detail.contains("host is down") {
+            return "节点网络不可达"
+        }
+        if detail.contains("i/o timeout") || detail.contains("context deadline exceeded")
+            || detail.contains("no recent network activity") || detail.contains("handshake timeout") {
+            return "节点网络读写超时"
+        }
+        if detail.contains("eof") || detail.contains("ssl_error_zero_return") || detail.contains("short read") {
+            return "代理握手或传输提前关闭（EOF）"
+        }
+        if detail.contains("wrong version number") || detail.contains("first record does not look like") {
+            return "对端不是 TLS（协议不匹配）"
+        }
+        if detail.contains("handshake failure") || detail.contains("alert internal error")
+            || detail.contains("crypto_error") || detail.contains("ssl_error_syscall") || detail.contains("tlsv1 alert") {
+            return "节点 TLS 握手被中断"
+        }
+        return nil
     }
 
     static func measureOnce(
@@ -664,8 +712,35 @@ enum ProxyTunnelTester {
     }
 }
 
+extension NodeExitMetadata {
+    private static let countryCodes = Set(Locale.Region.isoRegions.map(\.identifier))
+
+    var measuredIPCountryCode: String? {
+        guard countryCodeFromIP == true, ExitIPTester.validIP(ip) != nil,
+              let code = countryCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              code.count == 2, Self.countryCodes.contains(code) else { return nil }
+        return code
+    }
+
+    /// A trace can return just an IP. Retain detail only for the same observed
+    /// address and country. A changed address must establish its own region.
+    func updatingIPRegion(previous: Self?) -> Self {
+        guard var old = previous, old.ip == ip else { return self }
+        guard let country = measuredIPCountryCode else { return old }
+        guard old.measuredIPCountryCode == country else { return self }
+        old.region = region ?? old.region
+        old.city = city ?? old.city
+        if old.city != previous?.city || old.region != previous?.region {
+            old.localizedCity = nil
+            old.latitude = latitude
+            old.longitude = longitude
+        }
+        return old
+    }
+}
+
 enum ExitIPTester {
-    struct ExitInfo: Sendable {
+    struct ExitInfo: Sendable, Equatable {
         var ip: String?
         var countryCode: String?
         var countryName: String?
@@ -676,11 +751,67 @@ enum ExitIPTester {
         var region: String?
         var latitude: Double?
         var longitude: Double?
+        var timeZoneID: String?
+
+        /// ifconfig.co answers an unknown city with the contiguous-US centroid.
+        var isCountryFallback: Bool {
+            guard city?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
+                  let latitude, let longitude else { return false }
+            return abs(latitude - 37.751) < 0.001 && abs(longitude + 97.822) < 0.001
+        }
+
+        mutating func discardCountryFallback() {
+            guard isCountryFallback else { return }
+            countryCode = nil
+            countryName = nil
+            city = nil
+            region = nil
+            latitude = nil
+            longitude = nil
+            timeZoneID = nil
+        }
 
         var nodeMetadata: NodeExitMetadata? {
             guard let ip else { return nil }
             return NodeExitMetadata(ip: ip, city: city, networkOperator: networkOperator, asn: asn, networkType: networkType,
                                    countryCode: countryCode, region: region, latitude: latitude, longitude: longitude)
+        }
+    }
+
+    static let traceURL = "https://www.cloudflare.com/cdn-cgi/trace"
+
+    /// Admission depends on an observed IP. The optional network-type lookup
+    /// must never consume the connection deadline after the IP has arrived.
+    static func verifiedExit(proxyHost: String, proxyPort: Int, timeout: TimeInterval,
+                             socksPort: Int? = nil) async -> ExitInfo? {
+        await beforeDeadline(timeout: timeout) { remaining in
+            await firstExit(proxyHost: proxyHost, proxyPort: proxyPort, timeout: remaining, socksPort: socksPort)
+        }
+    }
+
+    static func beforeDeadline(timeout: TimeInterval,
+                               attempt: @escaping @Sendable (TimeInterval) async -> ExitInfo) async -> ExitInfo? {
+        guard timeout > 0, timeout.isFinite, !Task.isCancelled else { return nil }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        return await withTaskGroup(of: ExitInfo?.self) { group in
+            group.addTask {
+                while !Task.isCancelled, ContinuousClock.now < deadline {
+                    let left = ContinuousClock.now.duration(to: deadline).components
+                    let remaining = Double(left.seconds) + Double(left.attoseconds) / 1e18
+                    let info = await attempt(min(6, remaining))
+                    if validIP(info.ip) != nil { return info }
+                    // Fast resets and rate limits must not cause a hot retry loop.
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return nil }
+                }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                return nil
+            }
+            let found = await group.next() ?? nil
+            group.cancelAll()
+            return Task.isCancelled ? nil : found
         }
     }
 
@@ -690,41 +821,48 @@ enum ExitIPTester {
         timeout: TimeInterval = 5,
         socksPort: Int? = nil
     ) async -> ExitInfo {
-        let endpoints = [
-            "https://api.ipquery.io/?format=json",
-            "https://api.ip.sb/geoip",
-            "https://ipapi.co/json/",
-            "https://ifconfig.co/json"
+        guard let info = await verifiedExit(proxyHost: proxyHost, proxyPort: proxyPort, timeout: timeout,
+                                            socksPort: socksPort) else { return ExitInfo() }
+        return await enriched(info, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout)
+    }
+
+    static func enriched(_ info: ExitInfo, proxyHost: String, proxyPort: Int,
+                         socksPort: Int? = nil, timeout: TimeInterval = 5) async -> ExitInfo {
+        await completingNetworkType(info) { ip in
+            await lookupExitInfo(ip: ip, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout)
+        }
+    }
+
+    private static func firstExit(proxyHost: String, proxyPort: Int, timeout: TimeInterval, socksPort: Int?) async -> ExitInfo {
+        // Prefer full geo results. Start independent IP-only checks only when
+        // the first providers are slow, blocked or rate limited.
+        let endpoints: [(String, TimeInterval)] = [
+            ("https://api.ipquery.io/?format=json", 0),
+            ("https://api.ip.sb/geoip", 0),
+            ("https://ifconfig.co/json", 0.45),
+            (traceURL, 0.8),
+            ("https://api.ipify.org?format=json", 1.25)
         ]
-
-        // Prefer curl through SOCKS — more reliable than URLSession TLS-over-proxy.
-        if let socksPort {
-            for raw in endpoints {
-                guard !Task.isCancelled else { return ExitInfo() }
-                if let info = await fetchViaCurl(url: raw, socksHost: proxyHost, socksPort: socksPort, timeout: timeout) {
-                    return await completingNetworkType(info) { ip in
-                        await lookupExitInfo(ip: ip, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout)
+        return await withTaskGroup(of: ExitInfo?.self) { group in
+            for (url, offset) in endpoints {
+                group.addTask {
+                    let delay = offset * min(1, timeout / 3)
+                    if delay > 0 {
+                        do { try await Task.sleep(for: .seconds(delay)) } catch { return nil }
                     }
+                    guard !Task.isCancelled else { return nil }
+                    return await fetchViaCurl(url: url, proxyHost: proxyHost, proxyPort: proxyPort,
+                                              socksPort: socksPort, timeout: timeout - delay)
                 }
             }
-        }
-
-        for raw in endpoints {
-            guard !Task.isCancelled else { return ExitInfo() }
-            guard let url = URL(string: raw) else { continue }
-            if let info = await fetchOne(
-                url: url,
-                proxyHost: proxyHost,
-                proxyPort: proxyPort,
-                socksPort: socksPort,
-                timeout: timeout
-            ) {
-                return await completingNetworkType(info) { ip in
-                    await lookupExitInfo(ip: ip, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout)
+            for await info in group {
+                if let info, validIP(info.ip) != nil {
+                    group.cancelAll()
+                    return info
                 }
             }
+            return ExitInfo()
         }
-        return ExitInfo()
     }
 
     /// A fallback geo provider may know the IP without knowing its network type.
@@ -735,6 +873,19 @@ enum ExitIPTester {
               let detail = await lookup(ip), !Task.isCancelled, detail.ip == ip else { return info }
         var result = info
         result.networkType = detail.networkType
+        if result.countryCode == nil || result.countryCode == detail.countryCode {
+            result.timeZoneID = result.timeZoneID ?? detail.timeZoneID
+        }
+        if result.countryName == nil, result.countryCode == nil || result.countryCode == detail.countryCode {
+            result.countryCode = result.countryCode ?? detail.countryCode
+            result.countryName = detail.countryName
+            result.city = result.city ?? detail.city
+            result.region = result.region ?? detail.region
+            result.latitude = result.latitude ?? detail.latitude
+            result.longitude = result.longitude ?? detail.longitude
+        }
+        result.asn = result.asn ?? detail.asn
+        result.networkOperator = result.networkOperator ?? detail.networkOperator
         return result
     }
 
@@ -742,69 +893,49 @@ enum ExitIPTester {
                                socksPort: Int? = nil, timeout: TimeInterval = 5) async -> ExitInfo? {
         guard !Task.isCancelled, IPv4Address(ip) != nil || IPv6Address(ip) != nil,
               let url = URL(string: "https://api.ipquery.io/\(ip)?format=json") else { return nil }
-        if let socksPort, let proxyHost,
-           let info = await fetchViaCurl(url: url.absoluteString, socksHost: proxyHost, socksPort: socksPort, timeout: timeout) {
-            return info.ip == ip ? info : nil
-        }
-        let info = await fetchOne(url: url, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout)
+        let info = await fetchViaCurl(
+            url: url.absoluteString, proxyHost: proxyHost, proxyPort: proxyPort, socksPort: socksPort, timeout: timeout
+        )
         return info?.ip == ip ? info : nil
     }
 
     private static func fetchViaCurl(
         url: String,
-        socksHost: String,
-        socksPort: Int,
-        timeout: TimeInterval
-    ) async -> ExitInfo? {
-        guard let result = try? await ProcessRunner.run(
-            executable: URL(fileURLWithPath: "/usr/bin/curl"),
-            arguments: ["-sS", "--noproxy", "", "--connect-timeout", String(timeout),
-                        "--max-time", String(timeout), "--socks5-hostname", "\(socksHost):\(socksPort)", url],
-            timeout: timeout
-        ), result.status == 0, !result.cancelled, !result.timedOut else { return nil }
-        return parseGeoJSON(result.output)
-    }
-
-    private static func fetchOne(
-        url: URL,
         proxyHost: String?,
         proxyPort: Int?,
         socksPort: Int?,
         timeout: TimeInterval
     ) async -> ExitInfo? {
-        let config = URLSessionConfiguration.ephemeral
+        let limit = String(format: "%.2f", max(0.1, timeout))
+        var arguments = ["-q", "-fsS", "--http1.1", "--connect-timeout", limit, "--max-time", limit]
         if let socksPort, let proxyHost {
-            config.connectionProxyDictionary = [
-                kCFStreamPropertySOCKSProxyHost as String: proxyHost,
-                kCFStreamPropertySOCKSProxyPort as String: socksPort,
-                kCFStreamPropertySOCKSVersion as String: kCFStreamSocketSOCKSVersion5
-            ]
+            arguments += ["--noproxy", "", "--socks5-hostname", "\(proxyHost):\(socksPort)"]
         } else if let proxyHost, let proxyPort {
-            config.connectionProxyDictionary = [
-                kCFNetworkProxiesHTTPEnable as String: true,
-                kCFNetworkProxiesHTTPProxy as String: proxyHost,
-                kCFNetworkProxiesHTTPPort as String: proxyPort,
-                kCFNetworkProxiesHTTPSEnable as String: true,
-                kCFNetworkProxiesHTTPSProxy as String: proxyHost,
-                kCFNetworkProxiesHTTPSPort as String: proxyPort
-            ]
+            arguments += ["--noproxy", "", "--proxy", "http://\(proxyHost):\(proxyPort)"]
+        } else {
+            arguments += ["--noproxy", "*"]
         }
-        config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = timeout
-        config.waitsForConnectivity = false
+        arguments.append(url)
+        guard let result = try? await ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/usr/bin/curl"),
+            arguments: arguments,
+            timeout: timeout + 1
+        ), result.status == 0, !result.cancelled, !result.timedOut else { return nil }
+        return url == traceURL ? parseTrace(result.output) : parseGeoJSON(result.output)
+    }
 
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+    static func validIP(_ raw: String?) -> String? {
+        guard let ip = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              IPv4Address(ip) != nil || IPv6Address(ip) != nil else { return nil }
+        return ip
+    }
 
-        do {
-            let (data, response) = try await session.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                return nil
-            }
-            return parseGeoJSON(data)
-        } catch {
-            return nil
-        }
+    static func parseTrace(_ data: Data) -> ExitInfo? {
+        let fields = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+        let ips = fields.filter { $0.hasPrefix("ip=") }
+        guard ips.count == 1, let ip = validIP(String(ips[0].dropFirst(3))) else { return nil }
+        let code = fields.first { $0.hasPrefix("loc=") }.map { String($0.dropFirst(4)) }
+        return ExitInfo(ip: ip, countryCode: code?.count == 2 ? code : nil)
     }
 
     static func parseGeoJSON(_ data: Data) -> ExitInfo? {
@@ -814,9 +945,9 @@ enum ExitIPTester {
 
         let location = json["location"] as? [String: Any] ?? [:]
         let isp = json["isp"] as? [String: Any] ?? [:]
-        let ip = (json["ip"] as? String)
+        let ip = validIP((json["ip"] as? String)
             ?? (json["query"] as? String)
-            ?? (json["origin"] as? String)
+            ?? (json["origin"] as? String))
         let code = (json["country_code"] as? String)
             ?? (json["countryCode"] as? String)
             ?? (json["country_iso"] as? String)
@@ -846,7 +977,7 @@ enum ExitIPTester {
 
         guard ip != nil || name != nil else { return nil }
 
-        return ExitInfo(
+        var info = ExitInfo(
             ip: ip,
             countryCode: normalizedCode,
             countryName: name,
@@ -856,8 +987,11 @@ enum ExitIPTester {
             networkOperator: networkOperator,
             region: (location["state"] as? String) ?? (json["region"] as? String) ?? (json["region_name"] as? String),
             latitude: (location["latitude"] as? Double) ?? (json["latitude"] as? Double) ?? (json["lat"] as? Double),
-            longitude: (location["longitude"] as? Double) ?? (json["longitude"] as? Double) ?? (json["lon"] as? Double)
+            longitude: (location["longitude"] as? Double) ?? (json["longitude"] as? Double) ?? (json["lon"] as? Double),
+            timeZoneID: (location["timezone"] as? String) ?? (json["timezone"] as? String) ?? (json["time_zone"] as? String)
         )
+        info.discardCountryFallback()
+        return info
     }
 
     private static func networkType(from risk: [String: Any]?) -> ExitIPType? {
@@ -922,6 +1056,10 @@ struct NodeConfigChecker {
             }
         case .hysteria2:
             guard !(node.password ?? "").isEmpty else { return (false, "缺少密码") }
+            if let options = node.hysteria2Options {
+                do { _ = try options.validated() }
+                catch { return (false, error.localizedDescription) }
+            }
         case .trojan:
             guard let password = node.password, !password.isEmpty else { return (false, "缺少密码") }
         case .shadowsocks:

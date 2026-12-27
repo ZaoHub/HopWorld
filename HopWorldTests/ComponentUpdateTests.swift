@@ -211,8 +211,20 @@ final class AppReleaseCheckerTests: XCTestCase {
         XCTAssertFalse(AppReleaseChecker.isNewer("1.9.9", than: "2.0.0"))
         XCTAssertFalse(AppReleaseChecker.isNewer("latest", than: "2.0.0"))
         XCTAssertEqual(
-            AppReleaseChecker.releasesURL.absoluteString,
-            "https://github.com/ZaoHub/HopWorld/releases/latest"
+            AppReleaseChecker.releaseURL(for: "2.1.0").absoluteString,
+            "https://github.com/ZaoHub/HopWorld/releases/tag/v2.1.0"
+        )
+        XCTAssertNil(AppReleaseChecker.macVersion(from: "ios-v1.1.0"))
+        XCTAssertEqual(AppReleaseChecker.macVersion(from: "v2.1.0"), "2.1.0")
+        XCTAssertEqual(
+            AppReleaseChecker.latestMacVersion(in: [
+                ("ios-v1.1.0", false, false),
+                ("v2.1.0", false, false),
+                ("v2.0.1", false, false),
+                ("v3.0.0", true, false),
+                ("v2.2.0", false, true)
+            ]),
+            "2.1.0"
         )
     }
 }

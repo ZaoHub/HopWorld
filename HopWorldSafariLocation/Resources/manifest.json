@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "HopWorld Safari 虚拟定位",
+  "description": "为已授权定位的网站提供 HopWorld 的跟随坐标、语言及地区格式。",
+  "version": "1.1.3",
+  "permissions": ["nativeMessaging"],
+  "background": {"scripts": ["background.js"], "persistent": false},
+  "content_scripts": [
+    {"matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start", "all_frames": true},
+    {"matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["location.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true}
+  ]
+}

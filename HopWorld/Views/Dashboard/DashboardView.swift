@@ -15,16 +15,23 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 heroCard
-                pendingConfigBanner
                 DashboardTrafficStats(chrome: cardChrome)
                 quickSwitchCard(nodes: quickSwitchNodes)
                 recentCard
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, showsPendingConfigBanner ? 108 : 24)
         }
         .background(pageBackground)
+        .overlay(alignment: .bottom) {
+            if showsPendingConfigBanner {
+                pendingConfigBanner
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 16, y: 6)
+            }
+        }
         .background {
             Button("打开设置") { appState.selectedSidebar = .settings }
                 .keyboardShortcut("o", modifiers: .control)
@@ -33,7 +40,10 @@ struct DashboardView: View {
                 .accessibilityHidden(true)
                 .frame(width: 0, height: 0)
         }
-        .task { appState.refreshNetworkName() }
+        .task {
+            await Task.yield()
+            appState.refreshNetworkName()
+        }
         .task(id: quickSwitchNodeIDs) {
             await appState.refreshMissingExitTypes(nodeIDs: quickSwitchNodeIDs)
         }
@@ -277,10 +287,13 @@ struct DashboardView: View {
         return "选择节点后开始"
     }
 
+    private var showsPendingConfigBanner: Bool {
+        appState.currentNode?.pendingConfigUpdate == true && connection.state.status == .connected
+    }
+
     @ViewBuilder
     private var pendingConfigBanner: some View {
-        if let node = appState.currentNode, node.pendingConfigUpdate,
-           connection.state.status == .connected {
+        if let node = appState.currentNode, showsPendingConfigBanner {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 14, weight: .semibold))
@@ -306,7 +319,16 @@ struct DashboardView: View {
                 .controlSize(.small)
             }
             .padding(14)
-            .background(cardChrome)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.regularMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.orange.opacity(colorScheme == .dark ? 0.18 : 0.1))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.9 : 0.7), lineWidth: 1)
+                }
+            }
         }
     }
 
@@ -450,15 +472,29 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("暂无可切换节点")
                 .font(.callout.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .center)
             Text(appState.noConnectionCandidatesMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("前往测试") { appState.selectedSidebar = .testing }
-                Button("添加订阅") { appState.showAddSubscription = true }
+            HStack(spacing: 10) {
+                Button { appState.selectedSidebar = .testing } label: {
+                    Text("前往测试")
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(.white)
+                        .background(Color(red: 0.20, green: 0.48, blue: 0.95), in: RoundedRectangle(cornerRadius: 6))
+                }
+                Button { appState.showAddSubscription = true } label: {
+                    Text("添加订阅")
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(.white)
+                        .background(Color(red: 0.96, green: 0.55, blue: 0.18), in: RoundedRectangle(cornerRadius: 6))
+                }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -594,28 +630,11 @@ struct DashboardView: View {
     }
 
     private var cardChrome: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(cardFill)
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05), radius: 10, y: 3)
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.05), lineWidth: 0.5)
-            }
-    }
-
-    private var cardFill: Color {
-        colorScheme == .dark ? Color(nsColor: .controlBackgroundColor) : .white
+        DashboardCardChrome()
     }
 
     private var pageBackground: some View {
-        LinearGradient(
-            colors: colorScheme == .dark
-                ? [Color(red: 0.07, green: 0.09, blue: 0.12), Color(red: 0.05, green: 0.07, blue: 0.10)]
-                : [Color(red: 0.94, green: 0.97, blue: 1), Color(red: 0.86, green: 0.93, blue: 0.98)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        DashboardPageBackground()
     }
 
     private func emptyRow(_ text: String) -> some View {
@@ -997,11 +1016,12 @@ private struct QuickSwitchRows: View {
                 .accessibilityLabel("已收藏")
                 .help(appState.settings.favoritePreference == .all ? "已收藏；当前不优先收藏" : "已收藏；当前优先使用收藏节点")
         }
-        HStack(spacing: 4) {
-            ForEach(Array(appState.settings.automaticAppProbeTargets.prefix(8))) { target in
-                AppProbeIcon(target: target, passed: node.lastAppProbePassedIDs?.contains(target.id) == true, size: 18)
-            }
-        }
+        let targets = Array(appState.settings.automaticAppProbeTargets.prefix(8))
+        AppProbeResultIcons(
+            targets: targets,
+            outcomes: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, node.appProbeOutcome(for: $0.id)) }),
+            size: 18
+        )
     }
 
     private func showBlockedNodeGuidance() {
@@ -1235,4 +1255,34 @@ private struct DashboardTrafficStats<Chrome: View>: View {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
     }
 
+}
+
+struct DashboardPageBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color(red: 0.07, green: 0.09, blue: 0.12), Color(red: 0.05, green: 0.07, blue: 0.10)]
+                : [Color(red: 0.94, green: 0.97, blue: 1), Color(red: 0.86, green: 0.93, blue: 0.98)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
+    }
+
+}
+
+struct DashboardCardChrome: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        shape
+            .fill(colorScheme == .dark ? Color(nsColor: .controlBackgroundColor) : .white)
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05), radius: 10, y: 3)
+            .overlay {
+                shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.05), lineWidth: 0.5)
+            }
+    }
 }

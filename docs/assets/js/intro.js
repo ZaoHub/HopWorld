@@ -32,7 +32,7 @@
   }
   const ctx = canvas && canvas.getContext("2d");
   const canBlur = !!ctx && "filter" in ctx;
-  if (!ctx || mode === "0" || (mode !== "1" && (reduce || seen))) {
+  if (!ctx || mode === "0" || (mode !== "1" && (reduce || seen || location.hash))) {
     finish();
     return;
   }

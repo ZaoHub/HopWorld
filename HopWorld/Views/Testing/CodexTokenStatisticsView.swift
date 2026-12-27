@@ -5,6 +5,12 @@ import AppKit
 struct CodexTokenStatisticsView: View {
     let fiveHourResetsAt: Double?
     let weeklyResetsAt: Double?
+    var proxyURL: URL?
+    /// Last successful account totals. Used when the proxy is down so earlier days stay visible.
+    var cachedDailyTokens: [CodexAccountDailyTokens] = []
+    var cachedAccountID: String?
+    /// False skips the live usage read. Local session files and the cache above still display.
+    var canReadLiveUsage = true
     var availableHeight: CGFloat = 640
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -13,9 +19,11 @@ struct CodexTokenStatisticsView: View {
     @State private var selectedPeriodID: Date?
     @State private var referenceDate = Date()
     @State private var history: CodexTokenHistorySnapshot?
+    @State private var billingAccountID: String?
     @State private var updatedAt: Date?
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var usageNote: String?
     @State private var selectedBucket: String?
     @State private var selectedModelID: String?
     @State private var detailMode: DetailMode = .quota
@@ -49,10 +57,12 @@ struct CodexTokenStatisticsView: View {
 
     private var buckets: [CodexTokenBucket] {
         history?.buckets(in: interval, bucketDuration: period.bucketDuration, modelID: selectedModelID,
-                         accountID: quotaPeriod?.accountID) ?? []
+                         accountID: quotaPeriod?.accountID, includeDailyTotals: period == .weekly) ?? []
     }
 
-    private var models: [CodexTokenModelUsage] { history?.models(in: interval, accountID: quotaPeriod?.accountID) ?? [] }
+    private var models: [CodexTokenModelUsage] {
+        history?.models(in: interval, accountID: quotaPeriod?.accountID, includeDailyTotals: period == .weekly) ?? []
+    }
 
     private var canGoBack: Bool {
         periodIndex > 0
@@ -65,6 +75,9 @@ struct CodexTokenStatisticsView: View {
     private var windowExplanation: String {
         guard let quotaPeriod else { return "尚未读取额度重置记录。" }
         var text = "本期统计：" + dateRange(interval) + "。重置边界只计入下一期，不重复计入前一期。"
+        if period == .fiveHour {
+            text += "空闲时随查询时间顺延的零用量额度不单独分期。"
+        }
         if quotaPeriod.start.kind == .inferredStart {
             text += "上次实际重置时间未记录，起点按额度窗口长度推算。"
         }
@@ -135,7 +148,7 @@ struct CodexTokenStatisticsView: View {
                 Button { changePeriod(-1) } label: { Image(systemName: "chevron.left") }
                     .help("上一个" + period.rawValue)
                     .accessibilityLabel("上一个" + period.rawValue)
-                    .disabled(!canGoBack || isLoading)
+                    .disabled(!canGoBack)
                 Button("当前") {
                     referenceDate = Date()
                     selectedPeriodID = nil
@@ -145,7 +158,7 @@ struct CodexTokenStatisticsView: View {
                 Button { changePeriod(1) } label: { Image(systemName: "chevron.right") }
                     .help("下一个" + period.rawValue)
                     .accessibilityLabel("下一个" + period.rawValue)
-                    .disabled(periodIndex >= quotaPeriods.count - 1 || isLoading)
+                    .disabled(periodIndex >= quotaPeriods.count - 1)
             }
             .controlSize(.small)
 
@@ -195,6 +208,9 @@ struct CodexTokenStatisticsView: View {
                     Label(errorMessage + "，保留上次统计。", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(outputColor)
                 }
+                if let usageNote {
+                    Text(usageNote).foregroundStyle(.secondary)
+                }
                 if history?.isPartial == true {
                     Label("部分文件或记录未能读取，当前统计可能不完整。", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(outputColor)
@@ -204,7 +220,7 @@ struct CodexTokenStatisticsView: View {
                     if let updatedAt {
                         Text("更新于 " + updatedAt.formatted(date: .omitted, time: .standard))
                     }
-                    TokenStatisticsHelpButton(title: "统计范围说明", detail: "仅统计本机保存的 Codex 会话，含归档与子代理；有账号标识时按对应额度账号分期。输入包含缓存命中，输出包含推理 Token；不等同于订阅额度或账单。")
+                    TokenStatisticsHelpButton(title: "统计范围说明", detail: "优先按本机每次响应记录的模型和 Token 统计，旧会话按用量快照补充。输入包含缓存命中，输出包含推理 Token。账号日总量缺少模型和具体时间，差额只在一周视图中单列为「账号按日合计」，按当天中午展示在输入中，不计入 5 小时统计或额度下降对比。")
                     Spacer()
                     Text("时区：" + TimeZone.current.identifier)
                 }
@@ -243,13 +259,14 @@ struct CodexTokenStatisticsView: View {
         let input = buckets.reduce(Int64(0)) { $0 + $1.inputTokens }
         let output = buckets.reduce(Int64(0)) { $0 + $1.outputTokens }
         let cached = buckets.reduce(Int64(0)) { $0 + $1.cachedInputTokens }
+        let supplement = buckets.reduce(Int64(0)) { $0 + $1.supplementalTokens }
         return ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             if period == .weekly { resetSummary }
             HStack(spacing: 12) {
                 metric("输入 Token", value: input, note: "含缓存 " + compact(cached), color: .blue)
                 metric("输出 Token", value: output, note: "含推理 Token", color: outputColor)
-                metric("合计 Token", value: input + output, note: "输入 + 输出", color: .primary)
+                metric("合计 Token", value: input + output, note: supplement > 0 ? "含账号补记 " + compact(supplement) : "输入 + 输出", color: .primary)
             }
 
             VStack(spacing: 6) {
@@ -610,12 +627,39 @@ struct CodexTokenStatisticsView: View {
                 read.cancel()
             }
             guard !Task.isCancelled else { return }
-            history = result
             let now = Date()
             updatedAt = now
             referenceDate = now
-            updatePeriods()
             errorMessage = nil
+            // Local files and the last saved daily totals do not need a proxy.
+            billingAccountID = cachedAccountID
+            history = result.includingAccountDailyTokens(cachedDailyTokens, accountID: cachedAccountID)
+                .includingQuotaObservations(CodexQuotaSampleStore.observations())
+            updatePeriods()
+            guard canReadLiveUsage else {
+                usageNote = "未连接，显示本机已保存的记录"
+                return
+            }
+            usageNote = nil
+            let proxy = proxyURL
+            let account = await Task.detached(priority: .utility) { () -> (days: [CodexAccountDailyTokens], accountID: String?, snapshot: CodexUsageSnapshot?) in
+                guard let snapshot = try? CodexUsageReader.read(proxyURL: proxy) else { return ([], nil, nil) }
+                let days = (snapshot.dailyUsageBuckets ?? []).map { CodexAccountDailyTokens(startDate: $0.startDate, tokens: $0.tokens) }
+                return (days, snapshot.billingAccountID, snapshot)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let snapshot = account.snapshot else {
+                usageNote = "用量接口没有返回，仍显示本机已保存的记录"
+                return
+            }
+            CodexQuotaSampleStore.record(snapshot)
+            // shortcut: an empty live day list keeps the cache; split this when a successful read can mean "no usage" rather than a failed one.
+            let days = account.days.isEmpty ? cachedDailyTokens : account.days
+            billingAccountID = account.accountID ?? cachedAccountID
+            history = result.includingAccountDailyTokens(days, accountID: billingAccountID)
+                .includingQuotaObservations(CodexQuotaSampleStore.observations())
+            referenceDate = Date()
+            updatePeriods()
         } catch is CancellationError {
         } catch {
             errorMessage = "读取失败，请检查本机会话目录的访问权限后重试"
@@ -626,7 +670,8 @@ struct CodexTokenStatisticsView: View {
         let value = period == .fiveHour ? fiveHourResetsAt : weeklyResetsAt
         let deadline = value.flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0) : nil }
         quotaPeriods = CodexResetHistory.periods(history?.resetObservations ?? [],
-            minutes: period == .fiveHour ? 300 : 10080, now: referenceDate, latestResetsAt: deadline)
+            minutes: period == .fiveHour ? 300 : 10080, now: referenceDate, latestResetsAt: deadline,
+            liveAccountID: billingAccountID)
         if let selectedPeriodID, !quotaPeriods.contains(where: { $0.id == selectedPeriodID }) { self.selectedPeriodID = nil }
     }
     private func changePeriod(_ delta: Int) {

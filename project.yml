@@ -11,6 +11,12 @@ attributes:
   LastUpgradeCheck: "2710"
   LastSwiftUpdateCheck: "2710"
 
+configs:
+  Debug: debug
+  Release: release
+  Debug-KBYA: debug
+  Debug-PD57: debug
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -37,6 +43,8 @@ settings:
 configFiles:
   Debug: Configs/Signing.xcconfig
   Release: Configs/Signing.xcconfig
+  Debug-KBYA: Configs/SafariSigning.xcconfig
+  Debug-PD57: Configs/SafariSigning.xcconfig
 
 targets:
   HopWorld:
@@ -51,9 +59,14 @@ targets:
           - Resources/AppIcon.icns
           - "**/.gitkeep"
           - Assets.xcassets
+      - path: BrowserExtensions/HopWorld-WebRTC
+        type: folder
+        buildPhase: resources
       - path: HopWorld/Assets.xcassets
         buildPhase: resources
       - path: HopWorldShared
+      - path: HopWorldSafariLocation/SafariLocationExchange.swift
+      - path: Plugins/Sources/HopWorldPluginSDK
       - path: HopWorld/Resources/geoip.dat
         buildPhase: resources
       - path: HopWorld/Resources/geosite.dat
@@ -66,6 +79,8 @@ targets:
           - xray
           - ChineseCities.json
     dependencies:
+      - target: HopWorldSafariLocation
+        embed: true
       - target: HopWorldTunnel
         embed: true
       - target: HopWorldTunSupervisor
@@ -74,9 +89,9 @@ targets:
       - name: Embed TUN supervisor
         script: |
           /bin/mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
-          /bin/cp "${BUILT_PRODUCTS_DIR}/HopWorldTunSupervisor" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/HopWorldTunSupervisor"
+          /bin/cp "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
         inputFiles:
-          - "$(BUILT_PRODUCTS_DIR)/HopWorldTunSupervisor"
+          - "$(HOPWORLD_SUPERVISOR_DIR_$(DEPLOYMENT_LOCATION))/HopWorldTunSupervisor"
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/HopWorldTunSupervisor"
     settings:
@@ -90,8 +105,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: $(HOPWORLD_APP_ENTITLEMENTS)
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "2.1.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "3.0.0"
+        CURRENT_PROJECT_VERSION: "8"
         SWIFT_STRICT_CONCURRENCY: minimal
     info:
       path: HopWorld/Info.plist
@@ -100,17 +115,72 @@ targets:
         CFBundleDisplayName: 跃界
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "2.1.0"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "3.0.0"
+        CFBundleVersion: "8"
         LSMinimumSystemVersion: "13.0"
+        LSMultipleInstancesProhibited: true
         LSUIElement: false
         NSHighResolutionCapable: true
+        NSLocationUsageDescription: 仅在你点击「检测系统位置」时读取一次 Mac 定位，与目标坐标在本机比较。跃界不会上传或保存该位置。
+        NSLocationWhenInUseUsageDescription: 仅在你点击「检测系统位置」时读取一次 Mac 定位，与目标坐标在本机比较。跃界不会上传或保存该位置。
         NSAppleEventsUsageDescription: 在你启用 Codex 通知后，跃界通过“信息”向所选收件人发送重置提醒。
+        NSSystemExtensionUsageDescription: 按你的选择阻止指定应用的 UDP 直连，或仅允许 Claude 连接跃界专用代理。断开节点后仍生效。
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "Copyright © 2026 HopWorld"
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            speedtest1.online.sh.cn:
+              NSExceptionAllowsInsecureHTTPLoads: true
         HopWorldAppGroupIdentifier: $(HOPWORLD_APP_GROUP)
+        HopWorldSafariLocationGroup: $(HOPWORLD_SAFARI_LOCATION_GROUP)
         HopWorldTunnelBundleIdentifier: $(HOPWORLD_TUNNEL_BUNDLE_ID)
         HopWorldSystemVPNEnabled: $(HOPWORLD_SYSTEM_VPN)
+        HopWorldPluginAppleTeam: $(HOPWORLD_PLUGIN_APPLE_TEAM)
+        HopWorldPluginSigningKeys: $(HOPWORLD_PLUGIN_SIGNING_KEYS)
+        HopWorldExchangeSigningKeys: $(HOPWORLD_EXCHANGE_SIGNING_KEYS)
+        HopWorldPluginCatalog:
+          - id: com.hopworld.location
+            name: HopWorld-Location
+            publisher: HopWorld
+            repository: $(HOPWORLD_LOCATION_RELEASE_REPOSITORY)
+            teamSetting: HopWorldPluginAppleTeam
+            signingKeysSetting: HopWorldPluginSigningKeys
+            permissions: [connection.events.read, network.egress.read, browser.test]
+            defaultPermissions: [connection.events.read, network.egress.read]
+            managedPermissions: [browser.test]
+            requiredManifestPermissions: [connection.events.read, network.egress.read, browser.test]
+            hostCapabilities: [routes.regions.v2, location.execution.v2]
+            requiredCapabilities: [location.routes.v2, location.browser.v2, location.fixed.v2, location.mac.v2, location.check.v2, ui.panels.v1]
+            uiRoutes: [location.overview, location.settings]
+          - id: org.hopworld.exchange
+            name: HopWorld-Exchange
+            publisher: HopWorld
+            repository: $(HOPWORLD_EXCHANGE_RELEASE_REPOSITORY)
+            teamSetting: HopWorldPluginAppleTeam
+            signingKeysSetting: HopWorldExchangeSigningKeys
+            permissions: [exchange.network, exchange.secure_storage, nodes.register, connections.request, ui.register]
+            requiresAllPermissions: true
+            requiredCapabilities: [exchange.policy.v1]
+            uiRoutes: [exchange.overview]
+
+  HopWorldSafariLocation:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: HopWorldSafariLocation/SafariLocationHandler.swift
+      - path: HopWorldSafariLocation/SafariLocationExchange.swift
+      - path: HopWorldSafariLocation/Resources
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HOPWORLD_APP_BUNDLE_ID).SafariLocation
+        INFOPLIST_FILE: HopWorldSafariLocation/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: $(HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS)
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        MARKETING_VERSION: "3.0.0"
+        CURRENT_PROJECT_VERSION: "8"
 
   HopWorldTunnel:
     type: app-extension
@@ -120,6 +190,8 @@ targets:
       - path: HopWorldShared
         excludes:
           - RouterIntegration
+          - MacLocation.swift
+          - Exchange
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HOPWORLD_TUNNEL_BUNDLE_ID)
@@ -130,15 +202,15 @@ targets:
         CODE_SIGN_ENTITLEMENTS: $(HOPWORLD_TUNNEL_ENTITLEMENTS)
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../../../../Frameworks"
         SKIP_INSTALL: YES
-        MARKETING_VERSION: "2.1.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "3.0.0"
+        CURRENT_PROJECT_VERSION: "8"
         SWIFT_STRICT_CONCURRENCY: minimal
     info:
       path: HopWorldTunnel/Info.plist
       properties:
         CFBundleDisplayName: 跃界 VPN
-        CFBundleShortVersionString: "2.1.0"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "3.0.0"
+        CFBundleVersion: "8"
         LSMinimumSystemVersion: "13.0"
         HopWorldAppGroupIdentifier: $(HOPWORLD_APP_GROUP)
         NSExtension:
@@ -151,6 +223,7 @@ targets:
     sources:
       - path: HopWorldTunSupervisor
       - path: HopWorldShared/TunSessionStatus.swift
+      - path: HopWorldShared/MacLocation.swift
       - path: HopWorld/Utilities/ProcessRunner.swift
     settings:
       base:
@@ -172,10 +245,17 @@ targets:
       - path: HopWorld/Resources/geosite.dat
         buildPhase: resources
       - path: HopWorldTests
+      - path: Plugins/Sources/HopWorldPluginSDK
+      - path: HopWorld/Services/Plugins
+        excludes:
+          - SafariLocationSession.swift
       - path: HopWorldShared/TunSessionStatus.swift
+      - path: HopWorldShared/MacLocation.swift
+      - path: HopWorldTunSupervisor/MacLocationService.swift
       - path: HopWorldShared/RouterIntegration
         excludes:
           - RouterSettingsView.swift
+      - path: HopWorldShared/Exchange
       - path: HopWorldTunSupervisor/TunSupervisor.swift
       - path: HopWorld/Services/ApplicationProxy
       - path: HopWorld/Services/Persistence
@@ -190,6 +270,7 @@ targets:
       - path: HopWorld/Services/Testing/AppProbe.swift
       - path: HopWorld/Services/Testing/NodeTesters.swift
       - path: HopWorld/Services/Testing/ProxyQualityProbes.swift
+      - path: HopWorld/Services/Testing/WebRTCHealthProbe.swift
       - path: HopWorld/Services/Testing/CodexHealthMonitor.swift
       - path: HopWorld/Services/Testing/CodexRuntimeHealthReader.swift
       - path: HopWorld/Services/Testing/CodexInterfaceHealthReader.swift
@@ -298,7 +379,34 @@ targets:
         CURRENT_PROJECT_VERSION: "7"
         SWIFT_STRICT_CONCURRENCY: minimal
 
+schemeTemplates:
+  SafariDevelopment:
+    build:
+      targets:
+        HopWorld: all
+        HopWorldTests: [test]
+    run:
+      config: Debug-${team}
+    test:
+      config: Debug-${team}
+      targets:
+        - HopWorldTests
+    analyze:
+      config: Debug-${team}
+    profile:
+      config: Debug-${team}
+    archive:
+      config: Debug-${team}
+
 schemes:
+  HopWorld-KBYA:
+    templates: [SafariDevelopment]
+    templateAttributes:
+      team: KBYA
+  HopWorld-PD57:
+    templates: [SafariDevelopment]
+    templateAttributes:
+      team: PD57
   HopWorld:
     build:
       targets:

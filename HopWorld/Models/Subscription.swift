@@ -255,6 +255,56 @@ struct SubscriptionUpdateHistoryFilter {
     }
 }
 
+/// `subscription-userinfo` from the subscription response. Bytes are the provider's raw counts.
+struct ProviderTraffic: Codable, Equatable, Hashable, Sendable {
+    var upload: Int64
+    var download: Int64
+    var total: Int64
+    var expire: Date?
+
+    var remaining: Int64 { max(0, total - upload - download) }
+
+    /// Panels label 1024-based amounts as GB. 200 × 1024³ is "200 GB".
+    static let bytesPerGigabyte: Int64 = 1_073_741_824
+
+    static func gigabyteText(_ bytes: Int64) -> String {
+        let gigabytes = Double(bytes) / Double(bytesPerGigabyte)
+        if gigabytes >= 100, abs(gigabytes.rounded() - gigabytes) < 0.05 {
+            return "\(Int(gigabytes.rounded())) GB"
+        }
+        return String(format: "%.2f GB", gigabytes)
+    }
+
+    static func editingGigabytes(_ bytes: Int64) -> String {
+        let gigabytes = Double(bytes) / Double(bytesPerGigabyte)
+        if abs(gigabytes - gigabytes.rounded()) < 0.000_000_5 {
+            return String(Int(gigabytes.rounded()))
+        }
+        var text = String(format: "%.4f", gigabytes)
+        while text.contains("."), text.last == "0" { text.removeLast() }
+        if text.last == "." { text.removeLast() }
+        return text
+    }
+
+    static func bytes(fromGigabytes gigabytes: Double) -> Int64 {
+        Int64((gigabytes * Double(bytesPerGigabyte)).rounded())
+    }
+
+    static func parse(header: String) -> ProviderTraffic? {
+        var values: [String: Int64] = [:]
+        for part in header.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1)
+            guard pieces.count == 2 else { continue }
+            let key = pieces[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard let value = Int64(pieces[1].trimmingCharacters(in: .whitespacesAndNewlines)), value >= 0 else { continue }
+            values[key] = value
+        }
+        guard let total = values["total"], total > 0 else { return nil }
+        let expire = values["expire"].flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+        return ProviderTraffic(upload: values["upload"] ?? 0, download: values["download"] ?? 0, total: total, expire: expire)
+    }
+}
+
 struct Subscription: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
 
@@ -285,12 +335,20 @@ struct Subscription: Identifiable, Codable, Hashable, Sendable {
     var testAfterUpdate: Bool
     var removeUnavailableNodes: Bool
     var smartMergeMissingLimit: Int
+    /// Protocol + display name is one node. Stored on this subscription's id, so renaming keeps it.
+    /// Nil means an older library has not chosen; launch sets it for the subscription named 追.
+    var mergeByName: Bool?
     var autoCleanupUnavailableNodes: Bool?
     var unavailableCleanupDays: Int?
     var cleanupHistory: [SubscriptionCleanupRecord]?
     /// Fingerprints removed by unavailable-node cleanup. Later subscription updates skip these
     /// so an unchanged or lightly changed payload cannot immediately import them again.
     var suppressedUnavailableFingerprints: [String]?
+
+    /// One-time: the rotating subscription was recognized by name before this flag existed.
+    mutating func enableMergeByNameIfLegacyZhui() {
+        if mergeByName == nil, name == "追" { mergeByName = true }
+    }
 
     func automaticCleanupCountToday(now: Date = Date(), calendar: Calendar = .current) -> Int {
         (cleanupHistory ?? []).filter {
@@ -319,6 +377,8 @@ struct Subscription: Identifiable, Codable, Hashable, Sendable {
     var etag: String?
     var lastModified: String?
     var contentHash: String?
+    /// Provider plan traffic from the last response that included `subscription-userinfo`.
+    var providerTraffic: ProviderTraffic?
 
     var nodeCount: Int
     var statusMessage: String?

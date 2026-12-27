@@ -1,5 +1,10 @@
 import Foundation
 
+struct CodexAccountDailyTokens: Sendable, Equatable {
+    let startDate: String
+    let tokens: Int64
+}
+
 struct CodexTokenEvent: Sendable {
     let timestamp: Date
     let inputTokens: Int64
@@ -8,10 +13,13 @@ struct CodexTokenEvent: Sendable {
     let model: String?
     let reasoningEffort: String?
     let accountID: String?
+    /// Account daily totals have no input/output split. They are stored as input so the chart total stays exact.
+    var isAccountSupplement: Bool = false
     var modelID: String { CodexTokenModelUsage.identifier(model: model, reasoningEffort: reasoningEffort) }
 
     init(timestamp: Date, inputTokens: Int64, outputTokens: Int64, cachedInputTokens: Int64,
-         model: String? = nil, reasoningEffort: String? = nil, accountID: String? = nil) {
+         model: String? = nil, reasoningEffort: String? = nil, accountID: String? = nil,
+         isAccountSupplement: Bool = false) {
         self.timestamp = timestamp
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
@@ -19,6 +27,7 @@ struct CodexTokenEvent: Sendable {
         self.model = model
         self.reasoningEffort = reasoningEffort
         self.accountID = accountID
+        self.isAccountSupplement = isAccountSupplement
     }
 }
 
@@ -31,23 +40,29 @@ struct CodexTokenModelUsage: Identifiable, Sendable {
     var eventCount: Int = 0
     var id: String { Self.identifier(model: model, reasoningEffort: reasoningEffort) }
     var displayName: String {
+        if model == Self.accountSupplementModel { return "账号按日合计" }
+        // Official picker keeps the version on GPT and puts the codename after a space: GPT-6.1 Sol.
         let modelName: String
         if let model {
             let parts = model.split(separator: "-")
             if parts.count >= 2, parts[0].lowercased() == "gpt" {
                 modelName = "GPT-" + parts[1] + parts.dropFirst(2).map { " " + $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
             } else {
-                modelName = model
+                modelName = parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
             }
         } else {
             modelName = "未记录模型"
         }
-        let effortName = reasoningEffort.map { effort in
-            ["none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium",
-             "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra"][effort] ?? effort
-        } ?? "未记录档位"
+        let effortName = reasoningEffort.map { Self.effortNames[$0] ?? $0 } ?? "未记录档位"
         return modelName + " " + effortName
     }
+
+    /// Desktop picker labels. `low` is 轻度 there; the CLI calls the same slug Low.
+    static let effortNames = ["none": "None", "minimal": "Minimal", "low": "轻度", "medium": "中",
+                              "high": "高", "xhigh": "极高", "max": "Max", "ultra": "Ultra",
+                              "persistent": "Persistent"]
+
+    static let accountSupplementModel = "账号按日合计"
 
     static func identifier(model: String?, reasoningEffort: String?) -> String {
         // Length prefixes distinguish absent values from literal names and names containing delimiters.
@@ -62,6 +77,7 @@ struct CodexTokenBucket: Identifiable, Sendable {
     var inputTokens: Int64 = 0
     var outputTokens: Int64 = 0
     var cachedInputTokens: Int64 = 0
+    var supplementalTokens: Int64 = 0
 }
 
 struct CodexQuotaComparison: Identifiable, Sendable {
@@ -101,9 +117,49 @@ struct CodexTokenHistorySnapshot: Sendable {
         self.resetObservations = resetObservations
     }
 
+    /// Adds the part of each account daily total that local session files do not already contain.
+    /// Noon is a display anchor for weekly totals. It cannot establish when the tokens were used.
+    func includingAccountDailyTokens(_ days: [CodexAccountDailyTokens], accountID: String?,
+                                     calendar: Calendar = .current) -> CodexTokenHistorySnapshot {
+        var merged = events
+        var seenDays: Set<String> = []
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        for day in days {
+            guard seenDays.insert(day.startDate).inserted,
+                  day.tokens > 0, day.tokens <= 1_000_000_000_000,
+                  let start = formatter.date(from: day.startDate),
+                  let end = calendar.date(byAdding: .day, value: 1, to: start), end > start else { continue }
+            let recorded = events.reduce(Int64(0)) { partial, event in
+                guard !event.isAccountSupplement, event.timestamp >= start, event.timestamp < end else { return partial }
+                if let accountID, let recordedAccount = event.accountID, accountID != recordedAccount { return partial }
+                return partial + event.inputTokens + event.outputTokens
+            }
+            let missing = day.tokens - recorded
+            guard missing > 0 else { continue }
+            let stamp = min(start.addingTimeInterval(12 * 3600), end.addingTimeInterval(-1))
+            merged.append(CodexTokenEvent(timestamp: stamp, inputTokens: missing, outputTokens: 0, cachedInputTokens: 0,
+                                          model: CodexTokenModelUsage.accountSupplementModel, accountID: accountID,
+                                          isAccountSupplement: true))
+        }
+        merged.sort { $0.timestamp < $1.timestamp }
+        return CodexTokenHistorySnapshot(events: merged, scannedFiles: scannedFiles, unreadableFiles: unreadableFiles,
+                                         skippedRecords: skippedRecords, resetObservations: resetObservations)
+    }
+
+    /// Live rate-limit reads are not written into session files. Keep them beside the file observations.
+    func includingQuotaObservations(_ extra: [CodexResetObservation]) -> CodexTokenHistorySnapshot {
+        guard !extra.isEmpty else { return self }
+        return CodexTokenHistorySnapshot(events: events, scannedFiles: scannedFiles, unreadableFiles: unreadableFiles,
+                                         skippedRecords: skippedRecords, resetObservations: resetObservations + extra)
+    }
+
     /// Half-open intervals keep events on a boundary in exactly one bucket.
     func buckets(in interval: DateInterval, bucketDuration: TimeInterval, modelID: String? = nil,
-                 accountID: String? = nil) -> [CodexTokenBucket] {
+                 accountID: String? = nil, includeDailyTotals: Bool = true) -> [CodexTokenBucket] {
         guard interval.duration.isFinite, interval.duration > 0,
               bucketDuration.isFinite, bucketDuration > 0 else { return [] }
         let count = ceil(interval.duration / bucketDuration)
@@ -113,19 +169,22 @@ struct CodexTokenHistorySnapshot: Sendable {
             return CodexTokenBucket(start: start, end: min(interval.end, start.addingTimeInterval(bucketDuration)))
         }
         for event in events where event.timestamp >= interval.start && event.timestamp < interval.end {
+            if event.isAccountSupplement && !includeDailyTotals { continue }
             if let modelID, event.modelID != modelID { continue }
             if let accountID, event.accountID != accountID { continue }
             let index = min(buckets.count - 1, Int(event.timestamp.timeIntervalSince(interval.start) / bucketDuration))
             buckets[index].inputTokens += event.inputTokens
             buckets[index].outputTokens += event.outputTokens
             buckets[index].cachedInputTokens += event.cachedInputTokens
+            if event.isAccountSupplement { buckets[index].supplementalTokens += event.inputTokens }
         }
         return buckets
     }
 
-    func models(in interval: DateInterval, accountID: String? = nil) -> [CodexTokenModelUsage] {
+    func models(in interval: DateInterval, accountID: String? = nil, includeDailyTotals: Bool = true) -> [CodexTokenModelUsage] {
         var models: [String: CodexTokenModelUsage] = [:]
         for event in events where event.timestamp >= interval.start && event.timestamp < interval.end {
+            if event.isAccountSupplement && !includeDailyTotals { continue }
             if let accountID, event.accountID != accountID { continue }
             let id = event.modelID
             var usage = models[id] ?? CodexTokenModelUsage(model: event.model, reasoningEffort: event.reasoningEffort)
@@ -149,33 +208,56 @@ struct CodexTokenHistorySnapshot: Sendable {
               bucketDuration.isFinite, bucketDuration > 0 else { return [] }
         let count = ceil(interval.duration / bucketDuration)
         guard count <= 10_000 else { return [] }
-        let observations = resetObservations.filter {
-            $0.limitID == "codex" && $0.timestamp >= interval.start && $0.timestamp < interval.end
+        let candidates = resetObservations.filter {
+            $0.limitID == "codex" && $0.accountID == accountID && $0.timestamp >= interval.start && $0.timestamp < interval.end
+        }
+        // A 0% opening read is useful only if an active reading confirms the same deadline.
+        let activeResets = candidates.compactMap { sample -> Date? in
+            guard !sample.isIdle(minutes: minutes) else { return nil }
+            return sample.deadline(minutes: minutes)
+        }
+        let observations = candidates.filter { sample in
+            guard sample.isIdle(minutes: minutes), let reset = sample.deadline(minutes: minutes) else { return true }
+            return activeResets.contains { abs($0.timeIntervalSince(reset)) <= CodexResetHistory.tolerance }
+        }
+        func sample(at time: Date, in group: [CodexResetObservation]) -> (time: Date, used: Double, reset: Date)? {
+            let values = group.compactMap { observation -> (Double, Date)? in
+                let used = minutes == 300 ? observation.fiveHourUsedPercent : observation.weeklyUsedPercent
+                let reset = observation.deadline(minutes: minutes)
+                guard let used, used.isFinite, (0...100).contains(used), let reset,
+                      reset.timeIntervalSince1970.isFinite,
+                      reset.timeIntervalSince(time) >= -60,
+                      reset.timeIntervalSince(time) <= Double(minutes * 60) + 60 else { return nil }
+                return (used, reset)
+            }
+            guard let first = values.first else { return nil }
+            guard values.allSatisfy({ abs($0.0 - first.0) < 0.01 && abs($0.1.timeIntervalSince(first.1)) <= CodexResetHistory.tolerance }) else {
+                return (time, -1, first.1)
+            }
+            return (time, first.0, first.1)
         }
         return (0..<Int(count)).map { index in
             let start = interval.start.addingTimeInterval(Double(index) * bucketDuration)
             let end = min(interval.end, start.addingTimeInterval(bucketDuration))
             var row = CodexQuotaComparison(start: start, end: end)
             guard let accountID, !accountID.isEmpty else { row.status = .unknownAccount; return row }
-            let raw = observations.filter { $0.accountID == accountID && $0.timestamp >= start && $0.timestamp <= end }
+            let raw = observations.filter { $0.timestamp >= start && $0.timestamp <= end }
             let grouped = Dictionary(grouping: raw, by: \.timestamp)
             var samples: [(time: Date, used: Double, reset: Date)] = []
             for time in grouped.keys.sorted() {
-                let values = (grouped[time] ?? []).compactMap { observation -> (Double, Date)? in
-                    let used = minutes == 300 ? observation.fiveHourUsedPercent : observation.weeklyUsedPercent
-                    let reset = minutes == 300 ? observation.fiveHourResetsAt : observation.weeklyResetsAt
-                    guard let used, used.isFinite, (0...100).contains(used), let reset,
-                          reset.timeIntervalSince1970.isFinite,
-                          reset.timeIntervalSince(time) >= -60,
-                          reset.timeIntervalSince(time) <= Double(minutes * 60) + 60 else { return nil }
-                    return (used, reset)
+                guard let resolved = sample(at: time, in: grouped[time] ?? []) else { continue }
+                guard resolved.used >= 0 else { row.status = .conflicting; return row }
+                samples.append(resolved)
+            }
+            // A later bucket keeps the previous reading in the same quota window as its opening value.
+            if let opening = samples.first, opening.time > start {
+                let priorTimes = observations.filter { $0.timestamp < start }.map(\.timestamp)
+                if let priorTime = priorTimes.max(),
+                   let baseline = sample(at: priorTime, in: observations.filter { $0.timestamp == priorTime }),
+                   baseline.used >= 0,
+                   abs(baseline.reset.timeIntervalSince(opening.reset)) <= CodexResetHistory.tolerance {
+                    samples.insert(baseline, at: 0)
                 }
-                guard let first = values.first else { continue }
-                guard values.allSatisfy({ abs($0.0 - first.0) < 0.01 && abs($0.1.timeIntervalSince(first.1)) <= CodexResetHistory.tolerance }) else {
-                    row.status = .conflicting
-                    return row
-                }
-                samples.append((time, first.0, first.1))
             }
             row.observationCount = samples.count
             guard let first = samples.first, let last = samples.last, last.time > first.time else { return row }
@@ -183,7 +265,7 @@ struct CodexTokenHistorySnapshot: Sendable {
             row.fromPercent = first.used
             row.toPercent = last.used
             let recorded = events.filter {
-                $0.accountID == accountID && $0.timestamp > first.time && $0.timestamp <= last.time
+                !$0.isAccountSupplement && $0.accountID == accountID && $0.timestamp > first.time && $0.timestamp <= last.time
             }
             for event in recorded where modelID == nil || event.modelID == modelID {
                 row.uncachedInputTokens += event.inputTokens - event.cachedInputTokens
@@ -254,6 +336,14 @@ enum CodexTokenHistoryReader {
             let type: String?
             let info: Info?
             let rate_limits: RateLimits?
+            // token_usage_record carries one response, independent of the UI's token_count snapshots.
+            let response_id: String?
+            let thread_id: String?
+            let turn_id: String?
+            let model: String?
+            let reasoning_effort: String?
+            let usage: Counts?
+            let thread_token_usage: Counts?
         }
         let timestamp: String?
         let ordinal: Int64?
@@ -267,9 +357,12 @@ enum CodexTokenHistoryReader {
         let ordinal: Int64?
         let total: Counts?
         let last: Counts?
+        var response: Envelope.Payload? = nil
+        var baselineOnly = false
     }
     private struct TurnContextEnvelope: Decodable {
         struct Payload: Decodable {
+            let turn_id: String?
             let model: String?
             let effort: String?
         }
@@ -280,6 +373,7 @@ enum CodexTokenHistoryReader {
     }
     private struct ModelContext {
         let threadID: String
+        let turnID: String?
         let timestamp: Date
         let ordinal: Int64?
         let model: String?
@@ -290,6 +384,28 @@ enum CodexTokenHistoryReader {
         let timestamp: Date
         let total: Counts?
         let last: Counts?
+    }
+    private struct ResponseID: Hashable {
+        let threadID: String
+        let id: String
+    }
+    private struct UsageKey: Hashable {
+        let threadID: String
+        let turnID: String?
+        let turnStart: Date?
+        let counts: Counts
+
+        init(threadID: String, context: ModelContext?, counts: Counts) {
+            self.threadID = threadID
+            turnID = context?.turnID
+            turnStart = turnID == nil ? context?.timestamp : nil
+            self.counts = counts
+        }
+    }
+    private static func name(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, value.utf8.count <= 200 else { return nil }
+        return value
     }
     private struct Inheritance {
         let parentID: String
@@ -332,12 +448,14 @@ enum CodexTokenHistoryReader {
         var inheritance: [String: [Inheritance]] = [:]
         var skippedRecords = 0
         let tokenMarker = Data(#""token_count""#.utf8)
+        let responseMarker = Data(#""token_usage_record""#.utf8)
         let metadataMarker = Data(#""session_meta""#.utf8)
         let contextMarker = Data(#""turn_context""#.utf8)
         for file in files.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
             var threadID = file.lastPathComponent
             var accountID: String?
+            var subagentStart: Int64?
             var foundMetadata = false
             do {
                 try readLines(file) { line in
@@ -347,6 +465,7 @@ enum CodexTokenHistoryReader {
                        let payload = object["payload"] as? [String: Any], let id = payload["id"] as? String {
                         threadID = id
                         accountID = payload["creator_account_id"] as? String
+                        subagentStart = payload["subagent_history_start_ordinal"] as? Int64
                         if let accountID { accountsByThread[threadID] = accountID }
                         foundMetadata = true
                         if let base = payload["history_base"] as? [String: Any],
@@ -367,33 +486,44 @@ enum CodexTokenHistoryReader {
                        let context = try? decoder.decode(TurnContextEnvelope.self, from: line), context.type == "turn_context",
                        let rawDate = context.timestamp,
                        let date = fractionalDate.date(from: rawDate) ?? wholeDate.date(from: rawDate) {
-                        func name(_ value: String?) -> String? {
-                            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                  !value.isEmpty, value.utf8.count <= 200 else { return nil }
-                            return value
-                        }
-                        contexts.append(ModelContext(threadID: threadID, timestamp: date, ordinal: context.ordinal,
+                        contexts.append(ModelContext(threadID: threadID, turnID: context.payload.turn_id,
+                                                     timestamp: date, ordinal: context.ordinal,
                                                      model: name(context.payload.model), reasoningEffort: name(context.payload.effort)))
                     }
-                    guard line.range(of: tokenMarker) != nil else { return }
+                    guard line.range(of: tokenMarker) != nil || line.range(of: responseMarker) != nil else { return }
                     guard let record = try? decoder.decode(Envelope.self, from: line) else {
                         skippedRecords += 1
                         return
                     }
-                    guard record.type == "event_msg", record.payload.type == "token_count" else { return }
+                    let isResponse = record.type == "token_usage_record"
+                    guard isResponse || (record.type == "event_msg" && record.payload.type == "token_count") else { return }
+                    // Resumed subagents can start with a copy of the preceding task's last usage.
+                    let baselineOnly = record.ordinal.map { $0 < (subagentStart ?? .min) } ?? false
                     guard let rawDate = record.timestamp,
                           let date = fractionalDate.date(from: rawDate) ?? wholeDate.date(from: rawDate) else {
                         skippedRecords += 1
                         return
                     }
-                    if let limits = record.payload.rate_limits, limits.limit_id == "codex" {
+                    if isResponse {
+                        guard !baselineOnly else { return }
+                        guard let usage = record.payload.usage, usage.isValid else { skippedRecords += 1; return }
+                        guard usage.input_tokens > 0 || usage.output_tokens > 0 else { return }
+                        let id = foundMetadata ? threadID : name(record.payload.thread_id) ?? threadID
+                        records.append(Record(threadID: id, accountID: accountID, timestamp: date, ordinal: record.ordinal,
+                                              total: record.payload.thread_token_usage, last: usage, response: record.payload))
+                        return
+                    }
+                    if !baselineOnly, let limits = record.payload.rate_limits, limits.limit_id == "codex" {
                         let fiveHour = limits.window(minutes: 300)
                         let weekly = limits.window(minutes: 10080)
                         if fiveHour != nil || weekly != nil {
+                            let hasUsage = record.payload.info?.last_token_usage.map {
+                                $0.isValid && ($0.input_tokens > 0 || $0.output_tokens > 0)
+                            } ?? false
                             resetObservations.append(CodexResetObservation(timestamp: date, accountID: accountID,
                                 limitID: "codex", fiveHourResetsAt: fiveHour?.resetDate,
                                 fiveHourUsedPercent: fiveHour?.usedPercent, weeklyResetsAt: weekly?.resetDate,
-                                weeklyUsedPercent: weekly?.usedPercent))
+                                weeklyUsedPercent: weekly?.usedPercent, hasTokenUsage: hasUsage))
                         }
                     }
                     // Rate-limit-only notifications legitimately have no token usage.
@@ -405,7 +535,7 @@ enum CodexTokenHistoryReader {
                         return
                     }
                     records.append(Record(threadID: threadID, accountID: accountID, timestamp: date, ordinal: record.ordinal,
-                                          total: info.total_token_usage, last: info.last_token_usage))
+                                          total: info.total_token_usage, last: info.last_token_usage, baselineOnly: baselineOnly))
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -433,10 +563,47 @@ enum CodexTokenHistoryReader {
         records.sort {
             $0.timestamp == $1.timestamp ? ($0.ordinal ?? .min) < ($1.ordinal ?? .min) : $0.timestamp < $1.timestamp
         }
+        func context(for record: Record, originID: String) -> ModelContext? {
+            let turn = record.response?.turn_id
+            return contextsByThread[originID]?.last {
+                if let turn, let contextTurn = $0.turnID, turn != contextTurn { return false }
+                if $0.timestamp != record.timestamp { return $0.timestamp < record.timestamp }
+                if let contextOrdinal = $0.ordinal, let eventOrdinal = record.ordinal { return contextOrdinal <= eventOrdinal }
+                return true
+            }
+        }
+        var events: [CodexTokenEvent] = []
+        func append(_ record: Record, _ counts: Counts, originID: String, context: ModelContext?) {
+            events.append(CodexTokenEvent(timestamp: record.timestamp, inputTokens: counts.input_tokens,
+                                          outputTokens: counts.output_tokens, cachedInputTokens: counts.cached,
+                                          model: name(record.response?.model) ?? context?.model,
+                                          reasoningEffort: name(record.response?.reasoning_effort) ?? context?.reasoningEffort,
+                                          accountID: accountsByThread[originID] ?? record.accountID))
+        }
+        // Compaction can advance thread_token_usage without advancing total_token_usage.
+        // Match mirrors one-for-one by the actual request counters within a turn, not by lifetime totals.
+        var responseIDs: Set<ResponseID> = []
+        var anonymousResponses: Set<Fingerprint> = []
+        var mirrors: [UsageKey: Int] = [:]
+        var responseTotals: [String: [Counts: UsageKey]] = [:]
+        for record in records where record.response != nil {
+            guard let counts = record.last else { continue }
+            let id = origin(threadID: record.threadID, timestamp: record.timestamp, ordinal: record.ordinal)
+            if let responseID = name(record.response?.response_id) {
+                guard responseIDs.insert(ResponseID(threadID: id, id: responseID)).inserted else { continue }
+            } else {
+                let key = Fingerprint(threadID: id, timestamp: record.timestamp, total: record.total, last: counts)
+                guard anonymousResponses.insert(key).inserted else { continue }
+            }
+            let turn = context(for: record, originID: id)
+            let key = UsageKey(threadID: id, context: turn, counts: counts)
+            mirrors[key, default: 0] += 1
+            if let total = record.total, total.isValid { responseTotals[id, default: [:]][total] = key }
+            append(record, counts, originID: id, context: turn)
+        }
         var seen: Set<Fingerprint> = []
         var previousTotals: [String: Counts] = [:]
-        var events: [CodexTokenEvent] = []
-        for record in records {
+        for record in records where record.response == nil {
             let originID = origin(threadID: record.threadID, timestamp: record.timestamp, ordinal: record.ordinal)
             let fingerprint = Fingerprint(threadID: originID, timestamp: record.timestamp, total: record.total, last: record.last)
             let previous = previousTotals[record.threadID]
@@ -444,10 +611,16 @@ enum CodexTokenHistoryReader {
                 previousTotals[record.threadID] = total
             }
             // An inherited event still establishes the child's counter baseline after global de-duplication.
-            guard seen.insert(fingerprint).inserted else { continue }
+            guard !record.baselineOnly, seen.insert(fingerprint).inserted else { continue }
             if let total = record.total {
                 // Codex can repeat the same inference usage when publishing a second rate-limit bucket.
                 if total == previous { continue }
+                // A delayed snapshot can arrive after the next turn_context, or omit last_token_usage.
+                if let key = responseTotals[originID]?[total], record.last == nil || record.last == key.counts,
+                   let remaining = mirrors[key], remaining > 0 {
+                    mirrors[key] = remaining - 1
+                    continue
+                }
             }
             let counts: Counts
             if let last = record.last {
@@ -468,17 +641,16 @@ enum CodexTokenHistoryReader {
                 continue
             }
             if counts.input_tokens > 0 || counts.output_tokens > 0 {
-                let context = contextsByThread[originID]?.last {
-                    if $0.timestamp != record.timestamp { return $0.timestamp < record.timestamp }
-                    if let contextOrdinal = $0.ordinal, let eventOrdinal = record.ordinal { return contextOrdinal <= eventOrdinal }
-                    return true
+                let turn = context(for: record, originID: originID)
+                let key = UsageKey(threadID: originID, context: turn, counts: counts)
+                if let remaining = mirrors[key], remaining > 0 {
+                    mirrors[key] = remaining - 1
+                    continue
                 }
-                events.append(CodexTokenEvent(timestamp: record.timestamp, inputTokens: counts.input_tokens,
-                                             outputTokens: counts.output_tokens, cachedInputTokens: counts.cached,
-                                             model: context?.model, reasoningEffort: context?.reasoningEffort,
-                                             accountID: accountsByThread[originID] ?? record.accountID))
+                append(record, counts, originID: originID, context: turn)
             }
         }
+        events.sort { $0.timestamp < $1.timestamp }
         return CodexTokenHistorySnapshot(events: events, scannedFiles: files.count,
                                          unreadableFiles: unreadableFiles, skippedRecords: skippedRecords,
                                          resetObservations: resetObservations)

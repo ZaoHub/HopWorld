@@ -30,6 +30,8 @@ __pycache__/
 
 # Credentials and local application data
 Configs/Signing.local.xcconfig
+HopWorldPrivacy.xcodeproj/
+Configs/SafariSigning.local.xcconfig
 .env
 .env.*
 !.env.example

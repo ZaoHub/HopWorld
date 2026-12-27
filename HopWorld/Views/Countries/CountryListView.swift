@@ -7,7 +7,10 @@ struct CountryListView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var expandedCode: String?
-    @State private var selectedRouteID: UUID?
+    @State private var selectedRouteIDs: Set<UUID> = []
+    /// Shift 连选的起点；普通单击时更新，Shift+单击时保持不变。
+    @State private var selectionAnchorID: UUID?
+    @State private var confirmDeleteSelection = false
     @State private var didAutoExpand = false
     @State private var region: BoardRegion = .all
     @State private var query = ""
@@ -40,6 +43,22 @@ struct CountryListView: View {
         }
         .onChange(of: region) { _ in reconcileExpansion() }
         .onChange(of: query) { _ in reconcileExpansion() }
+        .onChange(of: expandedCode) { _ in
+            selectedRouteIDs = []
+            selectionAnchorID = nil
+        }
+        .confirmationDialog(
+            "删除选中的 \(selectedRouteIDs.count) 个节点？",
+            isPresented: $confirmDeleteSelection,
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                appState.deleteNodes(selectedRouteIDs)
+                selectedRouteIDs = []
+                selectionAnchorID = nil
+            }
+            Button("取消", role: .cancel) {}
+        }
     }
 
     private var header: some View {
@@ -114,6 +133,7 @@ struct CountryListView: View {
                     Section {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, group in
                             let expanded = expandedCode == group.code
+                            let routeNodes = expanded ? routes(in: group) : []
                             CountryBoardRow(
                                 group: group,
                                 region: BoardRegion.classify(group.code),
@@ -123,14 +143,16 @@ struct CountryListView: View {
                                 isExpanded: expanded,
                                 isCurrent: isCurrentCountry(group),
                                 isConnectingCountry: isConnectingCountry(group),
-                                nodes: expanded ? routes(in: group) : [],
+                                nodes: routeNodes,
                                 queryHidesSome: expanded && queryHidesNodes(in: group),
                                 connectedNodeID: connectedNodeID,
                                 connectingNodeID: connectingNodeID,
-                                selectedNodeID: selectedRouteID,
+                                selectedNodeIDs: $selectedRouteIDs,
+                                selectionAnchorID: $selectionAnchorID,
                                 onSelectNode: { id in
-                                    selectedRouteID = selectedRouteID == id ? nil : id
+                                    handleRouteClick(id, in: routeNodes)
                                 },
+                                onConfirmDeleteSelection: { confirmDeleteSelection = true },
                                 isTesting: !appState.testManager.canRetest
                             ) {
                                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -355,6 +377,40 @@ struct CountryListView: View {
             appState.settings.nodeDisplayTitle($0).localizedCaseInsensitiveContains(needle) ||
             $0.name.localizedCaseInsensitiveContains(needle)
         }
+    }
+
+    private func handleRouteClick(_ id: UUID, in nodes: [ProxyNode]) {
+        let orderedIDs = nodes.map(\.id)
+        let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.shift) {
+            let anchor = selectionAnchorID ?? selectedRouteIDs.first ?? id
+            selectRouteRange(from: anchor, to: id, orderedIDs: orderedIDs)
+            return
+        }
+        if flags.contains(.command) {
+            if selectedRouteIDs.contains(id) {
+                selectedRouteIDs.remove(id)
+            } else {
+                selectedRouteIDs.insert(id)
+            }
+            selectionAnchorID = id
+            return
+        }
+        selectedRouteIDs = selectedRouteIDs == [id] ? [] : [id]
+        selectionAnchorID = selectedRouteIDs.isEmpty ? nil : id
+    }
+
+    private func selectRouteRange(from startID: UUID, to endID: UUID, orderedIDs: [UUID]) {
+        guard let start = orderedIDs.firstIndex(of: startID),
+              let end = orderedIDs.firstIndex(of: endID) else {
+            selectedRouteIDs = [endID]
+            if selectionAnchorID == nil { selectionAnchorID = endID }
+            return
+        }
+        let lo = min(start, end)
+        let hi = max(start, end)
+        selectedRouteIDs = Set(orderedIDs[lo...hi])
+        if selectionAnchorID == nil { selectionAnchorID = startID }
     }
 
     private func sortedGroups(_ groups: [CountryGroup]) -> [CountryGroup] {
@@ -663,8 +719,10 @@ private struct CountryBoardRow: View {
     var queryHidesSome: Bool
     var connectedNodeID: UUID?
     var connectingNodeID: UUID?
-    var selectedNodeID: UUID?
+    @Binding var selectedNodeIDs: Set<UUID>
+    @Binding var selectionAnchorID: UUID?
     var onSelectNode: (UUID) -> Void
+    var onConfirmDeleteSelection: () -> Void
     var isTesting: Bool
     var onToggle: () -> Void
 
@@ -808,7 +866,9 @@ private struct CountryBoardRow: View {
 
                 Spacer()
 
-                Text(queryHidesSome ? "只显示匹配的 \(nodes.count) 条航线" : "单击选中 · 双击航线连接")
+                Text(queryHidesSome
+                     ? "只显示匹配的 \(nodes.count) 条航线"
+                     : "单击单选 · Shift 连选 · ⌘ 加减选 · 双击连接")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.subtext)
             }
@@ -828,16 +888,12 @@ private struct CountryBoardRow: View {
                             striped: index % 2 == 1,
                             isCurrent: node.id == connectedNodeID,
                             isConnecting: node.id == connectingNodeID,
-                            isSelected: node.id == selectedNodeID,
+                            isSelected: selectedNodeIDs.contains(node.id),
                             onSelect: { onSelectNode(node.id) },
                             onConnect: { appState.requestConnect(to: node) }
                         )
                         .contextMenu {
-                            Button("查看") { appState.viewingNodeID = node.id }
-                            Button("连接") { appState.requestConnect(to: node) }
-                            Button("测试") {
-                                Task { await appState.testNodes([node]) }
-                            }
+                            routeContextMenu(for: node)
                         }
                     }
                 }
@@ -845,6 +901,53 @@ private struct CountryBoardRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private func routeContextMenu(for node: ProxyNode) -> some View {
+        let multi = selectedNodeIDs.contains(node.id) && selectedNodeIDs.count > 1
+        let targets = multi ? selectedNodeIDs : [node.id]
+        let count = targets.count
+        let allFavorite = targets.allSatisfy { id in
+            appState.nodes.first(where: { $0.id == id })?.isFavorite == true
+        }
+        let allPinned = targets.allSatisfy { appState.isPinned($0) }
+
+        Button("查看") { appState.viewingNodeID = node.id }
+        Button("连接") { appState.requestConnect(to: node) }
+        Divider()
+        Button(multi
+               ? (allFavorite ? "取消收藏选中的 \(count) 个" : "收藏选中的 \(count) 个")
+               : (node.isFavorite ? "取消收藏" : "收藏")) {
+            if multi {
+                appState.setFavorites(targets, isFavorite: !allFavorite)
+            } else {
+                appState.toggleFavorite(node.id)
+            }
+        }
+        Button(multi
+               ? (allPinned ? "取消置顶选中的 \(count) 个" : "置顶选中的 \(count) 个")
+               : (appState.isPinned(node.id) ? "取消置顶" : "置顶")) {
+            if multi {
+                if allPinned { appState.unpinNodes(targets) } else { appState.pinNodes(targets) }
+            } else {
+                appState.togglePin(node.id)
+            }
+        }
+        Button(multi ? "测试选中的 \(count) 个" : "测试") {
+            let nodes = appState.nodes.filter { targets.contains($0.id) }
+            Task { await appState.testNodes(nodes) }
+        }
+        Divider()
+        Button(multi ? "删除选中的 \(count) 个" : "删除", role: .destructive) {
+            if multi {
+                onConfirmDeleteSelection()
+            } else {
+                selectedNodeIDs.remove(node.id)
+                if selectionAnchorID == node.id { selectionAnchorID = nil }
+                appState.deleteNode(node.id)
+            }
+        }
     }
 }
 
@@ -1057,11 +1160,14 @@ private struct FleetBayHeader: View {
 
 struct NodeListView: View {
     @EnvironmentObject private var appState: AppState
+    @ObservedObject private var exchange = ExchangeController.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var search = ""
     @State private var sort: NodeSort = .latency
     @State private var selectedIDs: Set<UUID> = []
+    /// Shift 连选的起点；普通单击时更新，Shift+单击时保持不变。
+    @State private var selectionAnchorID: UUID?
     @State private var isSelectionMode = false
     @State private var confirmDeleteSelection = false
     @State private var confirmRemoveDuplicates = false
@@ -1096,6 +1202,7 @@ struct NodeListView: View {
         let raw = NodeListFilter.encode(scope: scope, source: source)
         guard appState.settings.nodeListCategoryRaw != raw else { return }
         selectedIDs = []
+        selectionAnchorID = nil
         appState.updateSettingsFromView { $0.nodeListCategoryRaw = raw }
     }
 
@@ -1117,7 +1224,17 @@ struct NodeListView: View {
             return "导入链接"
         case .subscription, .namedSource:
             return "添加节点"
+        case .exchange:
+            return "不可导入"
         }
+    }
+
+    private func importFromNodeList() {
+        if case .exchange = source {
+            appState.statusBanner = "Exchange 授权不能导入为订阅或分享链接"
+            return
+        }
+        appState.showImportLinks = true
     }
 
     private var palette: FleetPalette { FleetPalette(scheme: colorScheme) }
@@ -1190,6 +1307,7 @@ struct NodeListView: View {
                         persistFilter(scope: .all, source: .all)
                     }
                     selectedIDs = [id]
+                    selectionAnchorID = id
                     search = ""
                 }
                 .task(id: locationTargetID) {
@@ -1276,8 +1394,15 @@ struct NodeListView: View {
             titleVisibility: .visible
         ) {
             Button("删除", role: .destructive) {
-                appState.deleteNodes(selectedIDs)
+                let exchangeIDs = selectedIDs.filter { exchange.owns($0) }
+                appState.deleteNodes(selectedIDs.subtracting(exchangeIDs))
+                for id in exchangeIDs {
+                    if let lease = exchange.leases.first(where: { $0.nodeID == id }) {
+                        Task { await exchange.closeLease(lease.leaseID) }
+                    }
+                }
                 selectedIDs = []
+                selectionAnchorID = nil
             }
             Button("取消", role: .cancel) {}
         }
@@ -1290,6 +1415,7 @@ struct NodeListView: View {
                 let scope = selectedIDs.isEmpty ? Set(visibleNodeIDs) : selectedIDs
                 appState.removeDuplicateNodes(among: scope)
                 selectedIDs = []
+                selectionAnchorID = nil
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -1465,7 +1591,10 @@ struct NodeListView: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .onChange(of: isSelectionMode) { enabled in
-            if !enabled { selectedIDs = [] }
+            if !enabled {
+                selectedIDs = []
+                selectionAnchorID = nil
+            }
         }
     }
 
@@ -1492,7 +1621,7 @@ struct NodeListView: View {
                 .tint(palette.accent)
                 .controlSize(.small)
                 .fixedSize()
-                .help("开启后可多选节点做批量操作；单击行只选中不连接，双击行直接连接")
+                .help("开启后可多选节点做批量操作；单击单选，Shift 连选，⌘ 加减选；双击行直接连接")
 
             if isSelectionMode {
                 selectionToolbar
@@ -1508,7 +1637,7 @@ struct NodeListView: View {
 
             Rectangle().fill(palette.line).frame(width: 1, height: 16)
 
-            Button(importButtonTitle) { appState.showImportLinks = true }
+            Button(importButtonTitle) { importFromNodeList() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
@@ -1606,12 +1735,7 @@ struct NodeListView: View {
             striped: striped,
             palette: palette,
             onToggleSelect: {
-                if isSelectionMode {
-                    toggleSelection(node.id)
-                } else {
-                    // 单击只选中，不连接；双击或右键菜单「连接」。
-                    selectedIDs = selectedIDs == [node.id] ? [] : [node.id]
-                }
+                handleNodeClick(node.id)
             },
             onConnect: {
                 appState.requestConnect(to: node)
@@ -1626,7 +1750,10 @@ struct NodeListView: View {
         }
         .overlay {
             NodeRowContextMenu(items: { nodeMenuItems(for: node) }) {
-                if !isSelectionMode { selectedIDs = [node.id] }
+                if !isSelectionMode {
+                    selectedIDs = [node.id]
+                    selectionAnchorID = node.id
+                }
             }
         }
         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
@@ -1635,6 +1762,10 @@ struct NodeListView: View {
     }
 
     private func nodeMenuItems(for node: ProxyNode) -> [NodeRowContextMenu.Item] {
+        let multi = selectedIDs.contains(node.id) && selectedIDs.count > 1
+        let targets = multi ? selectedIDs : [node.id]
+        let count = targets.count
+
         var items: [NodeRowContextMenu.Item] = [
             .action("查看") { appState.viewingNodeID = node.id },
             .action("连接") { appState.requestConnect(to: node) },
@@ -1643,14 +1774,48 @@ struct NodeListView: View {
         if isSelectionMode {
             items.append(.action(selectedIDs.contains(node.id) ? "取消选中" : "选中") { toggleSelection(node.id) })
         }
+
+        let allFavorite = targets.allSatisfy { id in
+            appState.nodes.first(where: { $0.id == id })?.isFavorite == true
+        }
+        let allPinned = targets.allSatisfy { appState.isPinned($0) }
+        let favoriteTitle = multi
+            ? (allFavorite ? "取消收藏选中的 \(count) 个" : "收藏选中的 \(count) 个")
+            : (node.isFavorite ? "取消收藏" : "收藏")
+        let pinTitle = multi
+            ? (allPinned ? "取消置顶选中的 \(count) 个" : "置顶选中的 \(count) 个")
+            : (appState.isPinned(node.id) ? "取消置顶" : "置顶")
+        let testTitle = multi ? "测试选中的 \(count) 个" : "测试"
+        let deleteTitle = multi ? "删除选中的 \(count) 个" : "删除"
+
         items += [
-            .action(node.isFavorite ? "取消收藏" : "收藏") { appState.toggleFavorite(node.id) },
-            .action(appState.isPinned(node.id) ? "取消置顶" : "置顶") { appState.togglePin(node.id) },
-            .action("测试") { Task { await appState.testNodes([node]) } },
+            .action(favoriteTitle) {
+                if multi {
+                    appState.setFavorites(targets, isFavorite: !allFavorite)
+                } else {
+                    appState.toggleFavorite(node.id)
+                }
+            },
+            .action(pinTitle) {
+                if multi {
+                    if allPinned { appState.unpinNodes(targets) } else { appState.pinNodes(targets) }
+                } else {
+                    appState.togglePin(node.id)
+                }
+            },
+            .action(testTitle) {
+                let nodes = appState.nodes.filter { targets.contains($0.id) }
+                Task { await appState.testNodes(nodes) }
+            },
             .separator,
-            .action("删除") {
-                selectedIDs.remove(node.id)
-                appState.deleteNode(node.id)
+            .action(deleteTitle) {
+                if multi {
+                    confirmDeleteSelection = true
+                } else {
+                    selectedIDs.remove(node.id)
+                    if selectionAnchorID == node.id { selectionAnchorID = nil }
+                    appState.deleteNode(node.id)
+                }
             }
         ]
         return items
@@ -1666,6 +1831,27 @@ struct NodeListView: View {
         appState.connection.state.currentNodeID == node.id
     }
 
+    private func handleNodeClick(_ id: UUID) {
+        let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.shift) {
+            let anchor = selectionAnchorID ?? selectedIDs.first ?? id
+            selectRange(from: anchor, to: id)
+            if !isSelectionMode { isSelectionMode = true }
+            return
+        }
+
+        // ⌘：加减选；普通单击始终单选（松开 Shift 后也不会卡在多选加减）。
+        if flags.contains(.command) {
+            toggleSelection(id)
+            selectionAnchorID = id
+            if !isSelectionMode { isSelectionMode = true }
+            return
+        }
+
+        selectedIDs = selectedIDs == [id] ? [] : [id]
+        selectionAnchorID = selectedIDs.isEmpty ? nil : id
+    }
+
     private func toggleSelection(_ id: UUID) {
         if selectedIDs.contains(id) {
             selectedIDs.remove(id)
@@ -1674,13 +1860,30 @@ struct NodeListView: View {
         }
     }
 
+    /// 按当前可见列表顺序，选中锚点与目标之间（含两端）的全部节点。
+    private func selectRange(from startID: UUID, to endID: UUID) {
+        let ids = visibleNodeIDs
+        guard let start = ids.firstIndex(of: startID),
+              let end = ids.firstIndex(of: endID) else {
+            selectedIDs = [endID]
+            if selectionAnchorID == nil { selectionAnchorID = endID }
+            return
+        }
+        let lo = min(start, end)
+        let hi = max(start, end)
+        selectedIDs = Set(ids[lo...hi])
+        if selectionAnchorID == nil { selectionAnchorID = startID }
+    }
+
     private func selectAllVisible() {
         selectedIDs = Set(visibleNodeIDs)
+        selectionAnchorID = visibleNodeIDs.first
     }
 
     private func invertVisibleSelection() {
         let visible = Set(visibleNodeIDs)
         selectedIDs = visible.subtracting(selectedIDs)
+        selectionAnchorID = selectedIDs.isEmpty ? nil : visibleNodeIDs.first { selectedIDs.contains($0) }
     }
 
     private var visibleNodeIDs: [UUID] {
@@ -1918,7 +2121,11 @@ struct NodeListView: View {
             )
         }
 
-        let manualCount = counts[nil] ?? 0
+        let manualCount = scoped.filter { $0.subscriptionID == nil && !$0.isExchangeLease }.count
+        let exchangeCount = scoped.filter(\.isExchangeLease).count
+        if exchange.showsNodeSource {
+            items.append(SubscriptionFilterItem(id: "exchange", source: .exchange, title: "Exchange", count: exchangeCount))
+        }
         if manualCount > 0 {
             items.append(
                 SubscriptionFilterItem(
@@ -1960,7 +2167,12 @@ struct NodeListView: View {
             sections.append(SubscriptionSection(id: "orphan-\(name)", title: name, nodes: nodes))
         }
 
-        let manual = bySubscription[nil] ?? []
+        let ungrouped = bySubscription[nil] ?? []
+        let exchangeNodes = ungrouped.filter(\.isExchangeLease)
+        let manual = ungrouped.filter { !$0.isExchangeLease }
+        if !exchangeNodes.isEmpty {
+            sections.append(SubscriptionSection(id: "exchange", title: "Exchange", nodes: exchangeNodes))
+        }
         if !manual.isEmpty {
             sections.append(SubscriptionSection(id: "manual", title: "手动导入", nodes: manual))
         }
@@ -1992,6 +2204,7 @@ struct NodeListView: View {
         case .subscription(let id):
             return appState.subscriptions.first(where: { $0.id == id })?.name ?? "该订阅"
         case .manual: return "手动导入"
+        case .exchange: return "Exchange"
         case .namedSource(let name): return name
         }
     }
@@ -2045,9 +2258,12 @@ struct NodeListView: View {
 
     private var activeNodes: [ProxyNode] {
         let connectedID = appState.connection.state.currentNodeID
-        return appState.nodes.filter { node in
+        let library = appState.nodes.filter { node in
             (!node.pendingRemoval || node.id == connectedID) && appState.nodeSubscriptionEnabled(node)
         }
+        guard exchange.showsNodeSource else { return library }
+        let known = Set(library.map(\.id))
+        return library + exchange.ephemeralNodes().filter { !known.contains($0.id) }
     }
 
     private func subscriptionName(for node: ProxyNode) -> String {
@@ -2075,7 +2291,9 @@ struct NodeListView: View {
         case .subscription(let id):
             return nodes.filter { $0.subscriptionID == id }
         case .manual:
-            return nodes.filter { $0.subscriptionID == nil }
+            return nodes.filter { $0.subscriptionID == nil && !$0.isExchangeLease }
+        case .exchange:
+            return nodes.filter(\.isExchangeLease)
         case .namedSource(let name):
             let knownIDs = Set(appState.subscriptions.map(\.id))
             return nodes.filter { node in
@@ -2115,7 +2333,7 @@ struct NodeListView: View {
 
     /// Nodes covered by the current filter (and search), used for scoped testing.
     private var nodesForCurrentTest: [ProxyNode] {
-        filtered.filter { $0.enabled && !$0.pendingRemoval }
+        filtered.filter { $0.enabled && !$0.pendingRemoval && !$0.isExchangeLease }
     }
 
     private var testButtonTitle: String {
@@ -2126,6 +2344,7 @@ struct NodeListView: View {
             case .subscription(let id):
                 return appState.subscriptions.first(where: { $0.id == id })?.name ?? "当前订阅"
             case .manual: return "手动"
+            case .exchange: return "Exchange"
             case .namedSource(let name): return name
             }
         }()
@@ -2240,7 +2459,7 @@ struct NodeListView: View {
                 } else if source != .all {
                     Button("查看全部分组") { setSource(.all) }
                 }
-                Button(importButtonTitle) { appState.showImportLinks = true }
+                Button(importButtonTitle) { importFromNodeList() }
                     .buttonStyle(.borderedProminent)
                     .tint(palette.accent)
             }

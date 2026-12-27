@@ -3,8 +3,11 @@ import Foundation
 /// 从 GitHub Releases 检查跃界应用是否有更新（仅检测应用，不安装、不查组件）。
 @MainActor
 final class AppReleaseChecker: ObservableObject {
-    static let repository = "ZaoHub/HopWorld"
-    nonisolated static let releasesURL = URL(string: "https://github.com/ZaoHub/HopWorld/releases/latest")!
+    nonisolated static let repository = "ZaoHub/HopWorld"
+
+    nonisolated static func releaseURL(for version: String) -> URL {
+        URL(string: "https://github.com/\(repository)/releases/tag/v\(normalizedVersion(version))")!
+    }
 
     @Published private(set) var newerVersion: String?
     @Published private(set) var notice: String?
@@ -54,6 +57,22 @@ final class AppReleaseChecker: ObservableObject {
         return trimmed
     }
 
+    /// Mac 发布标签是 `v2.1.0`；`ios-v1.1.0` 这类标签不属于 Mac。
+    nonisolated static func macVersion(from tag: String) -> String? {
+        let version = normalizedVersion(tag)
+        return XrayInstaller.versionParts(version) != nil ? version : nil
+    }
+
+    nonisolated static func latestMacVersion(in releases: [(tag: String, draft: Bool, prerelease: Bool)]) -> String? {
+        releases.compactMap { release -> String? in
+            guard !release.draft, !release.prerelease else { return nil }
+            return macVersion(from: release.tag)
+        }.max { lhs, rhs in
+            guard let left = XrayInstaller.versionParts(lhs), let right = XrayInstaller.versionParts(rhs) else { return false }
+            return left.lexicographicallyPrecedes(right)
+        }
+    }
+
     nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool {
         guard let remote = XrayInstaller.versionParts(normalizedVersion(candidate)),
               let local = XrayInstaller.versionParts(normalizedVersion(current)) else {
@@ -63,7 +82,7 @@ final class AppReleaseChecker: ObservableObject {
     }
 
     private static func fetchLatestVersion() async throws -> String {
-        let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+        let url = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("HopWorld", forHTTPHeaderField: "User-Agent")
@@ -76,12 +95,8 @@ final class AppReleaseChecker: ObservableObject {
             let draft: Bool
             let prerelease: Bool
         }
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        guard !release.draft, !release.prerelease else {
-            throw URLError(.cannotParseResponse)
-        }
-        let version = normalizedVersion(release.tag_name)
-        guard XrayInstaller.versionParts(version) != nil else {
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        guard let version = latestMacVersion(in: releases.map { ($0.tag_name, $0.draft, $0.prerelease) }) else {
             throw URLError(.cannotParseResponse)
         }
         return version

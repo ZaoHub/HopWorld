@@ -49,6 +49,16 @@ import Foundation
         precondition(jitter[0].status == .observed && jitter[0].decline == 7,
             "Minor deadline jitter must not turn the same quota window into a conflict or reset")
         precondition(rows([observation(600, 20)])[0].status == .insufficient)
+        let idle = rows([observation(0, 0), observation(300, 0, reset: 18298),
+                         observation(900, 0, reset: 18898)])
+        precondition(idle[0].status == .insufficient && idle[0].observationCount == 0,
+                     "Floating idle deadlines do not imply a reset during the bucket")
+        let crossed = rows([observation(600, 35), observation(2000, 50)])
+        precondition(crossed[0].status == .insufficient)
+        precondition(crossed[1].status == .observed && crossed[1].decline == 15)
+        precondition(crossed[1].fromPercent == 35 && crossed[1].toPercent == 50)
+        let resetBoundary = rows([observation(600, 35, reset: 18000), observation(2000, 50, reset: 20000)])
+        precondition(resetBoundary[1].status == .insufficient)
         precondition(rows(samples, account: nil)[0].status == .unknownAccount)
         let conflict = rows([observation(0, 10), observation(600, 14), observation(600, 15)])
         precondition(conflict[0].status == .conflicting && conflict[0].decline == nil)

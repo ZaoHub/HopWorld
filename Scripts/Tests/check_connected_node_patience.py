@@ -35,7 +35,7 @@ struct AppSettings {
     var blocked: Set<UUID> = []
     var excludedCountries: Set<String> = []
     func isTemporarilyBlocked(_ id: UUID) -> Bool { blocked.contains(id) }
-    func allowsAutoSelectCountry(_ code: String?) -> Bool { !excludedCountries.contains(code ?? "XX") }
+    func allowsAutoSelectCountry(of node: ProxyNode) -> Bool { !excludedCountries.contains(node.countryCode ?? "XX") }
     func allowsAutoSelectNode(_ node: ProxyNode) -> Bool {
         node.speedPassesCandidateFilter && node.appProbePassesCandidateFilter
     }

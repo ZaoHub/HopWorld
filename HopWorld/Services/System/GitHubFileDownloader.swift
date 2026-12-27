@@ -7,14 +7,18 @@ enum GitHubFileDownloader {
     enum Failure: LocalizedError {
         case invalidURL
         case http(Int)
+        case assetMetadata
         case empty
+        case sizeLimit
         case unwritableFolder
 
         var errorDescription: String? {
             switch self {
             case .invalidURL: return "请填写 https 的 GitHub 文件地址"
             case .http(let code): return "下载失败：HTTP \(code)"
+            case .assetMetadata: return "GitHub 返回了附件信息，未返回附件内容"
             case .empty: return "下载内容为空"
+            case .sizeLimit: return "下载内容超过大小限制"
             case .unwritableFolder: return "所选文件夹不可写，请换一个位置（含已挂载的外置硬盘）"
             }
         }
@@ -84,15 +88,21 @@ enum GitHubFileDownloader {
         return "已清除上次取消留下的临时文件 \(removed) 个（\(size)）。继续下载不会接着上次的文件，本次从头下载。"
     }
 
-    static func download(_ url: URL, to destination: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws {
+    static func download(_ url: URL, to destination: URL, maximumBytes: Int64? = nil,
+                         onProgress: @escaping @Sendable (Double) -> Void) async throws {
         FileManager.default.createFile(atPath: destination.path, contents: nil)
-        let writer = PartialDownload(destination: destination, onProgress: onProgress)
+        let writer = PartialDownload(destination: destination, maximumBytes: maximumBytes, onProgress: onProgress)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 300
         let session = URLSession(configuration: configuration, delegate: writer, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         try await writer.run(url, session: session)
+    }
+
+    fileprivate static func isReleaseRedirect(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host.map(allowedHosts.contains) == true
+            && url.user == nil && url.password == nil && url.port == nil
     }
 
     /// 临时文件常在系统盘，外置硬盘需要复制而不是移动。
@@ -138,15 +148,22 @@ private final class PartialDownload: NSObject, URLSessionDataDelegate, @unchecke
     private var status = 0
     private var continuation: CheckedContinuation<Void, Error>?
     private var task: URLSessionDataTask?
+    private let maximumBytes: Int64?
+    private var writeError: Error?
 
-    init(destination: URL, onProgress: @escaping @Sendable (Double) -> Void) {
+    init(destination: URL, maximumBytes: Int64?, onProgress: @escaping @Sendable (Double) -> Void) {
         self.destination = destination
+        self.maximumBytes = maximumBytes
         self.onProgress = onProgress
     }
 
     func run(_ url: URL, session: URLSession) async throws {
         handle = try FileHandle(forWritingTo: destination)
-        let task = session.dataTask(with: url)
+        var request = URLRequest(url: url)
+        if maximumBytes != nil, url.host == "api.github.com" {
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        }
+        let task = session.dataTask(with: request)
         self.task = task
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -164,21 +181,54 @@ private final class PartialDownload: NSObject, URLSessionDataDelegate, @unchecke
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         status = (response as? HTTPURLResponse)?.statusCode ?? 0
         expected = response.expectedContentLength
-        completionHandler((200...299).contains(status) ? .allow : .cancel)
+        if (200...299).contains(status), let maximumBytes {
+            if response.url?.host == "api.github.com", let mime = response.mimeType,
+               mime == "application/json" || mime.hasSuffix("+json") {
+                writeError = GitHubFileDownloader.Failure.assetMetadata
+            } else if expected > maximumBytes {
+                writeError = GitHubFileDownloader.Failure.sizeLimit
+            }
+        }
+        completionHandler((200...299).contains(status) && writeError == nil ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        try? handle?.write(contentsOf: data)
+        guard writeError == nil else { return }
+        if let maximumBytes, Int64(data.count) > maximumBytes - count {
+            writeError = GitHubFileDownloader.Failure.sizeLimit
+            dataTask.cancel()
+            return
+        }
+        do {
+            try handle?.write(contentsOf: data)
+        } catch {
+            writeError = error
+            dataTask.cancel()
+            return
+        }
         count += Int64(data.count)
         let fraction = expected > 0 ? min(1, Double(count) / Double(expected)) : 0
         onProgress(fraction)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        if maximumBytes != nil, request.url.map(GitHubFileDownloader.isReleaseRedirect) != true {
+            completionHandler(nil)
+        } else {
+            completionHandler(request)
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         try? handle?.close()
         handle = nil
         let outcome: Result<Void, Error>
-        if let error {
+        if let writeError {
+            outcome = .failure(writeError)
+        } else if status != 0, !(200...299).contains(status) {
+            outcome = .failure(GitHubFileDownloader.Failure.http(status))
+        } else if let error {
             outcome = .failure(error)
         } else if !(200...299).contains(status) {
             outcome = .failure(GitHubFileDownloader.Failure.http(status))

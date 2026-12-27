@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import AppKit
+import Combine
 
 enum TunAuthorizationCommand {
     static func shellQuote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -99,8 +100,19 @@ enum TunAuthorizationCommand {
 
 }
 
+/// Only the small diagnostic readout observes these frequent updates.
+@MainActor
+final class ApplicationProcessMonitor: ObservableObject {
+    @Published private(set) var counts: TunProcessCounts?
+
+    func update(_ value: TunProcessCounts?) {
+        if counts != value { counts = value }
+    }
+}
+
 @MainActor
 final class ApplicationProxyManager {
+    let processMonitor = ApplicationProcessMonitor()
     private var directory: URL?
     private var preparedCore: (version: String, directory: URL, binary: URL, digest: String)?
     private var leaseHandle: FileHandle?
@@ -108,9 +120,15 @@ final class ApplicationProxyManager {
     private var monitor: Task<Void, Never>?
     private var authorizationPending = false
     private var sawSupervisor = false
+    private var dnsSlot = Int.random(in: 0..<ApplicationDNSIsolation.slots)
     private var helper: TunHelperClient?
     private var helperPulse: Task<Void, Never>?
+    private(set) var appliedProcessRoutes: ApplicationProxyConfig.ProcessRoutes?
     var onUnexpectedStop: ((TunSessionStatus) -> Void)?
+    /// Kept between connections, so a new TUN starts with the same applications blocked.
+    private var blockedPatterns: [String] = []
+    private var control: TunConnectionControl?
+    private var closing: Task<Void, Never>?
     private var terminationObserver: NSObjectProtocol?
 
     init(helper: TunHelperClient? = nil, activeSession: URL? = nil) {
@@ -131,9 +149,40 @@ final class ApplicationProxyManager {
         helperPulse?.cancel()
         heartbeat?.cancel()
         monitor?.cancel()
+        closing?.cancel()
         helper?.close()
         try? leaseHandle?.close()
         if let preparedCore { try? FileManager.default.removeItem(at: preparedCore.directory) }
+    }
+
+    func setBlockedPatterns(_ patterns: [String]) {
+        guard patterns != blockedPatterns else { return }
+        if let file = directory?.appendingPathComponent("blocked.json"), FileManager.default.fileExists(atPath: file.path) {
+            do {
+                try ApplicationProxyConfig.writeBlockList(patterns, to: file)
+            } catch {
+                // The list stays unchanged here, so the next check tries again.
+                AppLogger.shared.warning("应用联网限制更新失败：\(error.localizedDescription)", category: .network)
+                return
+            }
+        }
+        blockedPatterns = patterns
+        closeBlockedConnections()
+    }
+
+    /// Repeats until none are left, because the core needs a moment to reload the list.
+    private func closeBlockedConnections() {
+        closing?.cancel()
+        guard let control, !blockedPatterns.isEmpty else { return }
+        closing = Task { [weak self] in
+            for _ in 0..<10 {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let patterns = self?.blockedPatterns else { return }
+                if (try? await control.close(matching: patterns)) == 0 { return }
+            }
+            guard !Task.isCancelled else { return }
+            AppLogger.shared.warning("未能确认受限应用的已有连接全部断开。", category: .network)
+        }
     }
 
     func prepareCore() async throws -> URL {
@@ -161,7 +210,11 @@ final class ApplicationProxyManager {
     }
 
     func start(applications: [ProxyApplication], socksPort: Int, password: String, xrayBinary: URL,
-               captureAll: Bool = false, bootstrapDomains: [String] = [], additionalBypassExecutables: [String] = []) async throws {
+               captureAll: Bool = false, bootstrapDomains: [String] = [], additionalBypassExecutables: [String] = [],
+               applicationEndpoints: [String: ApplicationNodeEndpoint] = [:],
+               trafficApplications: [ApplicationTrafficIdentity] = [], locationPaths: Set<String> = [],
+               claudePrivacy: ClaudePrivacyRule? = nil, isolatesDNS: Bool = false,
+               webRTC: WebRTCProtection = .init()) async throws {
         guard await stop() else { throw ApplicationProxyError.failed("上一个 TUN 尚未确认停止，请稍后重试。") }
         let session = FileManager.default.temporaryDirectory.appendingPathComponent("hopworld-tun-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: session, withIntermediateDirectories: false,
@@ -187,12 +240,23 @@ final class ApplicationProxyManager {
             // HopWorld itself always goes direct — including global TUN. Otherwise
             // subscription fetch (and other app networking) dies with the proxy node,
             // undoing SubscriptionFetcher's system-proxy bypass.
-            let config = try ApplicationProxyConfig.build(applications: applications, socksPort: socksPort,
-                password: password, bypassExecutables: [
+            let bypassExecutables = [
                     xrayBinary.resolvingSymlinksInPath().path,
                     Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? "",
                     binary.path
-                ].filter { !$0.isEmpty } + additionalBypassExecutables, captureAll: captureAll, bootstrapDomains: bootstrapDomains)
+                ].filter { !$0.isEmpty } + additionalBypassExecutables
+            // Read the network's resolver before the TUN takes over DNS.
+            dnsSlot = (dnsSlot + 1) % ApplicationDNSIsolation.slots
+            let blockList = captureAll ? nil : session.appendingPathComponent("blocked.json")
+            if let blockList { try ApplicationProxyConfig.writeBlockList(blockedPatterns, to: blockList) }
+            let controlPort = blockList == nil ? nil : try LocalTestPorts(count: 1)
+            let control = controlPort.map { TunConnectionControl(port: $0.ports[0], secret: UUID().uuidString) }
+            let config = try ApplicationProxyConfig.build(applications: applications, socksPort: socksPort,
+                password: password, bypassExecutables: bypassExecutables, captureAll: captureAll,
+                bootstrapDomains: bootstrapDomains, trafficApplications: trafficApplications,
+                applicationEndpoints: applicationEndpoints, locationPaths: locationPaths,
+                claudePrivacy: claudePrivacy, dnsIsolation: isolatesDNS ? .current(slot: dnsSlot) : nil,
+                blockList: blockList, control: control, webRTC: webRTC)
             let configURL = session.appendingPathComponent("config.json")
             try XrayConfigBuilder.writeJSON(config, to: configURL)
             let checked = try await ProcessRunner.run(executable: binary,
@@ -221,6 +285,7 @@ final class ApplicationProxyManager {
             authorizationPending = true
             let binaryDigest = try SingBoxInstaller.digest(binary)
             let configDigest = try SingBoxInstaller.digest(configURL)
+            controlPort?.release()
             let response = try await Task.detached {
                 try client.request(TunHelperRequest(op: "start", binary: binary.path, config: configURL.path,
                     lease: lease.path, status: status.path, binaryDigest: binaryDigest, configDigest: configDigest),
@@ -241,6 +306,14 @@ final class ApplicationProxyManager {
                 if let current = Self.readStatus(session) {
                     sawSupervisor = true
                     if current.state == "running", Date().timeIntervalSince(current.updatedAt) < 3 {
+                        processMonitor.update(current.processCounts)
+                        self.control = control
+                        // The list can have changed while the core was starting.
+                        closeBlockedConnections()
+                        appliedProcessRoutes = ApplicationProxyConfig.processRoutes(
+                            applications: applications, bypassExecutables: bypassExecutables,
+                            captureAll: captureAll, trafficApplications: trafficApplications, locationPaths: locationPaths,
+                            claudePrivacy: claudePrivacy, isolatesDNS: isolatesDNS, webRTC: webRTC)
                         monitor = Task { [weak self] in
                             var lastHealthy = ProcessInfo.processInfo.systemUptime
                             var lastStatusDate = current.updatedAt
@@ -251,6 +324,7 @@ final class ApplicationProxyManager {
                                 if let state, state.state == "running", state.updatedAt != lastStatusDate {
                                     lastHealthy = ProcessInfo.processInfo.systemUptime
                                     lastStatusDate = state.updatedAt
+                                    self.processMonitor.update(state.processCounts)
                                 }
                                 if state?.state == "failed" || state?.state == "stopped" ||
                                     ProcessInfo.processInfo.systemUptime - lastHealthy > 5 {
@@ -364,6 +438,8 @@ final class ApplicationProxyManager {
     }
 
     private func revokeLease() {
+        processMonitor.update(nil)
+        appliedProcessRoutes = nil
         heartbeat?.cancel(); heartbeat = nil
         if let directory { try? FileManager.default.removeItem(at: directory.appendingPathComponent("lease")) }
         try? leaseHandle?.close(); leaseHandle = nil
@@ -374,6 +450,8 @@ final class ApplicationProxyManager {
     @discardableResult
     func stop() async -> Bool {
         monitor?.cancel(); monitor = nil
+        closing?.cancel(); closing = nil
+        control = nil
         let mayHaveStarted = authorizationPending
         let observed = sawSupervisor
         revokeLease()

@@ -38,6 +38,9 @@ enum SubscriptionMerger {
         copy.lastAppProbeLatency = nil
         copy.lastAppProbeDate = nil
         copy.lastAppProbePassedIDs = nil
+        copy.appProbeLatencies = nil
+        copy.independentProbes = nil
+        copy.appProbeHistory = nil
         copy.countryCode = nil
         copy.countryName = nil
         copy.exitMetadata = nil
@@ -67,6 +70,9 @@ enum SubscriptionMerger {
                 copy.lastAppProbeLatency = latest.lastAppProbeLatency
                 copy.lastAppProbeDate = latest.lastAppProbeDate
                 copy.lastAppProbePassedIDs = latest.lastAppProbePassedIDs
+                copy.appProbeLatencies = latest.appProbeLatencies
+                copy.independentProbes = latest.independentProbes
+                copy.appProbeHistory = latest.appProbeHistory
                 copy.exitMetadata = latest.exitMetadata
                 copy.pendingConfigUpdate = latest.pendingConfigUpdate
                 if latest.countryCode != baselineByID[node.id]?.countryCode { copy.countryCode = latest.countryCode }
@@ -113,9 +119,10 @@ enum SubscriptionMerger {
         oldNodes: [ProxyNode],
         newNodes: [ProxyNode],
         missingLimit: Int,
-        preserveNodeIDs: Set<UUID> = []
+        preserveNodeIDs: Set<UUID> = [],
+        mergeByName: Bool = false
     ) -> SubscriptionMergePlan {
-        let dedupedNew = deduplicate(newNodes)
+        let dedupedNew = deduplicate(newNodes, mergeByName: mergeByName)
         let duplicateCount = max(0, newNodes.count - dedupedNew.count)
 
         switch mode {
@@ -124,14 +131,16 @@ enum SubscriptionMerger {
                 oldNodes: oldNodes,
                 newNodes: dedupedNew,
                 duplicateCount: duplicateCount,
-                preserveNodeIDs: preserveNodeIDs
+                preserveNodeIDs: preserveNodeIDs,
+                mergeByName: mergeByName
             )
         case .merge:
             return merge(
                 oldNodes: oldNodes,
                 newNodes: dedupedNew,
                 duplicateCount: duplicateCount,
-                preserveNodeIDs: preserveNodeIDs
+                preserveNodeIDs: preserveNodeIDs,
+                mergeByName: mergeByName
             )
         case .smartMerge:
             return smartMerge(
@@ -139,19 +148,26 @@ enum SubscriptionMerger {
                 newNodes: dedupedNew,
                 duplicateCount: duplicateCount,
                 missingLimit: missingLimit,
-                preserveNodeIDs: preserveNodeIDs
+                preserveNodeIDs: preserveNodeIDs,
+                mergeByName: mergeByName
             )
         }
     }
 
-    static func deduplicate(_ nodes: [ProxyNode]) -> [ProxyNode] {
+    /// A provider can publish several names for one dial address. Keep the
+    /// real fingerprint for connection changes and scope only the merge key.
+    static func mergeKey(for node: ProxyNode, mergeByName: Bool) -> String {
+        let fp = fingerprint(of: node)
+        guard mergeByName else { return fp }
+        return fp + "|" + identityKey(of: node, mergeByName: true)
+    }
+
+    static func deduplicate(_ nodes: [ProxyNode], mergeByName: Bool = false) -> [ProxyNode] {
         var seen: Set<String> = []
         var result: [ProxyNode] = []
         for var node in nodes {
-            let fp = node.nodeFingerprint ?? NodeFingerprint.make(from: node)
-            node.nodeFingerprint = fp
-            if seen.contains(fp) { continue }
-            seen.insert(fp)
+            node.nodeFingerprint = fingerprint(of: node)
+            guard seen.insert(mergeKey(for: node, mergeByName: mergeByName)).inserted else { continue }
             result.append(node)
         }
         return result
@@ -161,93 +177,100 @@ enum SubscriptionMerger {
         node.nodeFingerprint ?? NodeFingerprint.make(from: node)
     }
 
-    private static func identityKey(of node: ProxyNode) -> String {
-        NodeFingerprint.identityKey(from: node)
+    private static func identityKey(of node: ProxyNode, mergeByName: Bool) -> String {
+        NodeFingerprint.identityKey(from: node, mergeByName: mergeByName)
     }
 
     private struct MergeMaps {
-        var byFingerprint: [String: ProxyNode] = [:]
-        var identityToFingerprint: [String: String] = [:]
+        var byKey: [String: ProxyNode] = [:]
+        var identityToKey: [String: String] = [:]
     }
 
-    private static func seedMaps(from oldNodes: [ProxyNode]) -> MergeMaps {
+    private static func seedMaps(from oldNodes: [ProxyNode], mergeByName: Bool) -> MergeMaps {
         var maps = MergeMaps()
         for node in oldNodes {
-            let fp = fingerprint(of: node)
-            var copy = node
-            copy.nodeFingerprint = fp
-            maps.byFingerprint[fp] = copy
-            maps.identityToFingerprint[identityKey(of: copy)] = fp
+            store(node, maps: &maps, mergeByName: mergeByName)
         }
         return maps
     }
 
     private static func resolveOld(
         for incoming: ProxyNode,
-        maps: inout MergeMaps
-    ) -> (fp: String, old: ProxyNode)? {
-        let fp = fingerprint(of: incoming)
-        if let old = maps.byFingerprint[fp] {
-            return (fp, old)
+        maps: inout MergeMaps,
+        preserveNodeIDs: Set<UUID>,
+        mergeByName: Bool
+    ) -> ProxyNode? {
+        if let old = maps.byKey[mergeKey(for: incoming, mergeByName: mergeByName)] {
+            return old
         }
-        let identity = identityKey(of: incoming)
-        if let previousFP = maps.identityToFingerprint[identity],
-           let old = maps.byFingerprint[previousFP] {
-            return (fp, old)
-        }
-        return nil
+        let identity = identityKey(of: incoming, mergeByName: mergeByName)
+        let named = maps.byKey.values.filter { identityKey(of: $0, mergeByName: mergeByName) == identity }
+        return named.first { preserveNodeIDs.contains($0.id) }
+            ?? named.first { $0.isFavorite }
+            ?? named.first { maps.identityToKey[identity] == mergeKey(for: $0, mergeByName: mergeByName) }
     }
 
-    private static func store(_ node: ProxyNode, maps: inout MergeMaps) {
-        let fp = fingerprint(of: node)
+    /// Older server/port copies of a name that this update replaced. Absent names stay for the missing limit.
+    private static func dropSupersededCopies(_ maps: inout MergeMaps, claimed: Set<String>, mergeByName: Bool) -> Int {
+        let stale = maps.byKey.compactMap { key, old -> String? in
+            let identity = identityKey(of: old, mergeByName: mergeByName)
+            guard claimed.contains(identity),
+                  let owner = maps.identityToKey[identity], owner != key else { return nil }
+            return key
+        }
+        for key in stale { maps.byKey.removeValue(forKey: key) }
+        return stale.count
+    }
+
+    private static func store(_ node: ProxyNode, maps: inout MergeMaps, mergeByName: Bool) {
+        let key = mergeKey(for: node, mergeByName: mergeByName)
         var copy = node
-        copy.nodeFingerprint = fp
-        maps.byFingerprint[fp] = copy
-        maps.identityToFingerprint[identityKey(of: copy)] = fp
+        copy.nodeFingerprint = fingerprint(of: node)
+        maps.byKey[key] = copy
+        maps.identityToKey[identityKey(of: copy, mergeByName: mergeByName)] = key
     }
 
     private static func overwrite(
         oldNodes: [ProxyNode],
         newNodes: [ProxyNode],
         duplicateCount: Int,
-        preserveNodeIDs: Set<UUID>
+        preserveNodeIDs: Set<UUID>,
+        mergeByName: Bool
     ) -> SubscriptionMergePlan {
-        var maps = seedMaps(from: oldNodes)
+        var maps = seedMaps(from: oldNodes, mergeByName: mergeByName)
 
         var added = 0
         var updated = 0
 
         for incoming in newNodes {
-            if let (_, old) = resolveOld(for: incoming, maps: &maps) {
+            if let old = resolveOld(for: incoming, maps: &maps, preserveNodeIDs: preserveNodeIDs, mergeByName: mergeByName) {
                 var merged = preserveUserMetadata(from: old, onto: incoming)
                 merged.pendingRemoval = false
                 merged.missingCount = 0
-                if fingerprint(of: old) != fingerprint(of: incoming) {
-                    maps.byFingerprint.removeValue(forKey: fingerprint(of: old))
-                }
-                store(merged, maps: &maps)
+                maps.byKey.removeValue(forKey: mergeKey(for: old, mergeByName: mergeByName))
+                store(merged, maps: &maps, mergeByName: mergeByName)
                 updated += 1
             } else {
                 var copy = incoming
                 copy.missingCount = 0
                 copy.pendingRemoval = false
-                store(copy, maps: &maps)
+                store(copy, maps: &maps, mergeByName: mergeByName)
                 added += 1
             }
         }
 
-        let mergedFingerprints = Set(newNodes.map(fingerprint(of:)))
-        for (fp, old) in maps.byFingerprint where !mergedFingerprints.contains(fp) {
+        let mergedKeys = Set(newNodes.map { mergeKey(for: $0, mergeByName: mergeByName) })
+        for (key, old) in maps.byKey where !mergedKeys.contains(key) {
             if preserveNodeIDs.contains(old.id) {
                 var copy = old
                 copy.pendingRemoval = true
-                maps.byFingerprint[fp] = copy
+                maps.byKey[key] = copy
             } else {
-                maps.byFingerprint.removeValue(forKey: fp)
+                maps.byKey.removeValue(forKey: key)
             }
         }
 
-        let resulting = Array(maps.byFingerprint.values)
+        let resulting = Array(maps.byKey.values)
         let removed = max(0, oldNodes.count - updated - (resulting.count - added))
         return SubscriptionMergePlan(
             resultingNodes: resulting,
@@ -262,34 +285,34 @@ enum SubscriptionMerger {
         oldNodes: [ProxyNode],
         newNodes: [ProxyNode],
         duplicateCount: Int,
-        preserveNodeIDs: Set<UUID>
+        preserveNodeIDs: Set<UUID>,
+        mergeByName: Bool
     ) -> SubscriptionMergePlan {
-        var maps = seedMaps(from: oldNodes)
+        var maps = seedMaps(from: oldNodes, mergeByName: mergeByName)
 
         var added = 0
         var updated = 0
 
         for incoming in newNodes {
-            if let (_, old) = resolveOld(for: incoming, maps: &maps) {
+            if let old = resolveOld(for: incoming, maps: &maps, preserveNodeIDs: preserveNodeIDs, mergeByName: mergeByName) {
                 var merged = preserveUserMetadata(from: old, onto: incoming)
                 merged.pendingRemoval = false
-                if fingerprint(of: old) != fingerprint(of: incoming) {
-                    maps.byFingerprint.removeValue(forKey: fingerprint(of: old))
-                }
-                store(merged, maps: &maps)
+                merged.missingCount = 0
+                maps.byKey.removeValue(forKey: mergeKey(for: old, mergeByName: mergeByName))
+                store(merged, maps: &maps, mergeByName: mergeByName)
                 updated += 1
             } else {
-                store(incoming, maps: &maps)
+                store(incoming, maps: &maps, mergeByName: mergeByName)
                 added += 1
             }
         }
 
-        _ = preserveNodeIDs
+        let removed = dropSupersededCopies(&maps, claimed: Set(newNodes.map { identityKey(of: $0, mergeByName: mergeByName) }), mergeByName: mergeByName)
         return SubscriptionMergePlan(
-            resultingNodes: Array(maps.byFingerprint.values),
+            resultingNodes: Array(maps.byKey.values),
             addedCount: added,
             updatedCount: updated,
-            removedCount: 0,
+            removedCount: removed,
             duplicateCount: duplicateCount
         )
     }
@@ -299,52 +322,52 @@ enum SubscriptionMerger {
         newNodes: [ProxyNode],
         duplicateCount: Int,
         missingLimit: Int,
-        preserveNodeIDs: Set<UUID>
+        preserveNodeIDs: Set<UUID>,
+        mergeByName: Bool
     ) -> SubscriptionMergePlan {
-        var maps = seedMaps(from: oldNodes)
+        var maps = seedMaps(from: oldNodes, mergeByName: mergeByName)
 
-        let newFingerprints = Set(newNodes.map(fingerprint(of:)))
+        let newKeys = Set(newNodes.map { mergeKey(for: $0, mergeByName: mergeByName) })
         var added = 0
         var updated = 0
         var removed = 0
 
         for incoming in newNodes {
-            if let (_, old) = resolveOld(for: incoming, maps: &maps) {
+            if let old = resolveOld(for: incoming, maps: &maps, preserveNodeIDs: preserveNodeIDs, mergeByName: mergeByName) {
                 var merged = preserveUserMetadata(from: old, onto: incoming)
                 merged.missingCount = 0
                 merged.pendingRemoval = false
-                if fingerprint(of: old) != fingerprint(of: incoming) {
-                    maps.byFingerprint.removeValue(forKey: fingerprint(of: old))
-                }
-                store(merged, maps: &maps)
+                maps.byKey.removeValue(forKey: mergeKey(for: old, mergeByName: mergeByName))
+                store(merged, maps: &maps, mergeByName: mergeByName)
                 updated += 1
             } else {
                 var copy = incoming
                 copy.missingCount = 0
-                store(copy, maps: &maps)
+                store(copy, maps: &maps, mergeByName: mergeByName)
                 added += 1
             }
         }
 
-        for (fp, old) in maps.byFingerprint where !newFingerprints.contains(fp) {
+        removed += dropSupersededCopies(&maps, claimed: Set(newNodes.map { identityKey(of: $0, mergeByName: mergeByName) }), mergeByName: mergeByName)
+        for (key, old) in maps.byKey where !newKeys.contains(key) {
             var copy = old
             copy.missingCount += 1
             if copy.missingCount >= missingLimit {
                 copy.pendingRemoval = true
                 removed += 1
                 if copy.isFavorite || preserveNodeIDs.contains(copy.id) {
-                    maps.byFingerprint[fp] = copy
+                    maps.byKey[key] = copy
                 } else {
-                    maps.byFingerprint.removeValue(forKey: fp)
-                    maps.identityToFingerprint.removeValue(forKey: identityKey(of: copy))
+                    maps.byKey.removeValue(forKey: key)
+                    maps.identityToKey.removeValue(forKey: identityKey(of: copy, mergeByName: mergeByName))
                 }
             } else {
-                maps.byFingerprint[fp] = copy
+                maps.byKey[key] = copy
             }
         }
 
         return SubscriptionMergePlan(
-            resultingNodes: Array(maps.byFingerprint.values),
+            resultingNodes: Array(maps.byKey.values),
             addedCount: added,
             updatedCount: updated,
             removedCount: removed,
@@ -367,6 +390,7 @@ enum SubscriptionMerger {
             masqueHeaders: incoming.masqueHeaders,
             masqueRemoteDNS: incoming.masqueRemoteDNS,
             tuicOptions: incoming.tuicOptions,
+            hysteria2Options: incoming.hysteria2Options,
             wireGuardOptions: incoming.wireGuardOptions,
             httpHeaders: incoming.httpHeaders,
             method: incoming.method ?? old.method,
@@ -411,6 +435,9 @@ enum SubscriptionMerger {
         if fingerprint(of: old) == fingerprint(of: incoming) {
             node.lastTestErrorMessage = old.lastTestErrorMessage
             node.lastAppProbePassedIDs = old.lastAppProbePassedIDs
+            node.appProbeLatencies = old.appProbeLatencies
+            node.independentProbes = old.independentProbes
+            node.appProbeHistory = old.appProbeHistory
             node.exitMetadata = old.exitMetadata
         } else {
             node.lastLatency = nil

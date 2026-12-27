@@ -1,5 +1,85 @@
 import Foundation
 
+/// Some providers encode account notices as several Trojan entries using
+/// identical connection settings. A single node name isn't enough evidence.
+struct SubscriptionNotices {
+    private let fingerprints: Set<String>
+
+    init(_ nodes: [ProxyNode]) {
+        let groups = Dictionary(grouping: nodes.filter { $0.protocolType == .trojan },
+                                by: NodeFingerprint.make(from:))
+        fingerprints = Set(groups.compactMap { fp, group in
+            guard group.contains(where: Self.isQuota),
+                  group.contains(where: { $0.name.contains("到期") && !Self.isQuota($0) }) else { return nil }
+            return fp
+        })
+    }
+
+    static func isQuota(_ node: ProxyNode) -> Bool {
+        node.protocolType == .trojan && node.name.contains("剩余") && node.name.contains(where: \.isNumber)
+    }
+
+    func contains(_ node: ProxyNode) -> Bool {
+        node.protocolType == .trojan && fingerprints.contains(NodeFingerprint.make(from: node))
+    }
+
+    /// Before notice detection only the first row survived deduplication.
+    /// Quotas change on each download, so the old label can differ.
+    func replaces(_ node: ProxyNode) -> Bool {
+        Self.isQuota(node) && contains(node) && node.lastAvailableAt == nil && !node.lastTestStatus.isUsable
+    }
+}
+
+/// Some feeds publish all AnyTLS and Hysteria2 nodes on one short-lived
+/// hostname, but offer multiple independent entry points in another profile.
+enum SubscriptionEndpoints {
+    static func sharedHost(_ nodes: [ProxyNode]) -> String? {
+        let paired = nodes.filter { $0.protocolType == .anytls || $0.protocolType == .hysteria2 }
+        guard let host = paired.first?.server,
+              paired.contains(where: { $0.protocolType == .anytls }),
+              paired.contains(where: { $0.protocolType == .hysteria2 }),
+              paired.allSatisfy({ $0.server == host && BridgeAddresses.eligible($0)
+                  && !($0.sni ?? "").isEmpty && !($0.password ?? "").isEmpty }) else { return nil }
+        return host
+    }
+
+    /// Only the dial address and port may change. Require a unique, complete
+    /// match, retaining the primary list, TLS policy and subscription metadata.
+    static func replacingSharedHost(in primary: [ProxyNode], with alternate: [ProxyNode]) -> [ProxyNode]? {
+        guard let host = sharedHost(primary) else { return nil }
+        let candidates = Dictionary(grouping: alternate) { NodeFingerprint.identityKey(from: $0, mergeByName: true) }
+        var seen = Set<String>()
+        var replacements = Set<String>()
+        var result = primary
+        for (index, node) in primary.enumerated() where node.server == host && BridgeAddresses.eligible(node) {
+            let key = NodeFingerprint.identityKey(from: node, mergeByName: true)
+            guard seen.insert(key).inserted, let matches = candidates[key], matches.count == 1,
+                  let other = matches.first, other.server != host, BridgeAddresses.eligible(other),
+                  (1...65535).contains(other.port) else { return nil }
+            result[index].server = other.server
+            result[index].port = other.port
+            let fingerprint = NodeFingerprint.make(from: result[index])
+            guard fingerprint == NodeFingerprint.make(from: other) else { return nil }
+            result[index].nodeFingerprint = fingerprint
+            replacements.insert(other.server)
+        }
+        return replacements.count > 1 ? result : nil
+    }
+
+    /// A transient resolver failure should not undo a working split. Require a
+    /// successful connection on each host, using credentials still in the feed.
+    static func verifiedPreviousSplit(in primary: [ProxyNode], existing: [ProxyNode]) -> [ProxyNode]? {
+        let active = existing.filter { !$0.pendingRemoval && $0.missingCount == 0 }
+        guard let matched = replacingSharedHost(in: primary, with: active) else { return nil }
+        let working = Set(active.filter { $0.lastTestStatus.isUsable }.map(NodeFingerprint.make(from:)))
+        let entries = matched.filter(BridgeAddresses.eligible)
+        let verifiedHosts = Set(entries.compactMap { node in
+            working.contains(NodeFingerprint.make(from: node)) ? node.server : nil
+        })
+        return entries.allSatisfy { verifiedHosts.contains($0.server) } ? matched : nil
+    }
+}
+
 @MainActor
 final class SubscriptionManager: ObservableObject {
     @Published var updateState: SubscriptionUpdateState = .idle
@@ -100,6 +180,38 @@ final class SubscriptionManager: ObservableObject {
         subscription.nextRetryAt = nil
     }
 
+    func diversifiedEndpoints(for nodes: [ProxyNode], url: String, existing: [ProxyNode],
+                              fallbackNodes: [ProxyNode],
+                              resolve: ([ProxyNode]) async -> [String: [String]] = BridgeAddresses.resolve) async -> [ProxyNode]? {
+        guard !Task.isCancelled, URL(string: url)?.scheme?.lowercased() == "https",
+              SubscriptionEndpoints.sharedHost(nodes) != nil else { return nil }
+        // Multiple DNS answers for one shared host can all rotate together.
+        // Always check the independent entries, including on the first refresh
+        // after an older version removed some aliases from the saved list.
+        let previous = SubscriptionEndpoints.verifiedPreviousSplit(in: nodes, existing: existing)
+        var profiles = previous == nil ? [existing.filter { !$0.pendingRemoval && $0.missingCount == 0 }] : []
+        if let response = try? await fetcher.fetchAlternateProfile(urlString: url, fallbackNodes: fallbackNodes),
+           SubscriptionPayloadValidator.validateBasic(response.data),
+           let parsed = try? await Task.detached(priority: .utility, operation: {
+               try SubscriptionContentParser.parse(data: response.data)
+           }).value {
+            profiles.insert(parsed.validNodes, at: 0)
+        }
+        for profile in profiles {
+            guard let updated = SubscriptionEndpoints.replacingSharedHost(in: nodes, with: profile) else { continue }
+            let addresses = await resolve(updated)
+            if updated.filter(BridgeAddresses.eligible).allSatisfy({ addresses[$0.server] != nil }) {
+                return updated
+            }
+        }
+        if previous != nil, !Task.isCancelled {
+            logger.info("订阅备用入口暂时无法验证，沿用上次已连通的多入口配置", category: .subscription)
+        } else if !Task.isCancelled {
+            logger.info("未匹配到完整可解析的多入口配置，本次使用订阅原始入口", category: .subscription)
+        }
+        return Task.isCancelled ? nil : previous
+    }
+
     func update(
         _ subscription: Subscription,
         existingNodes: [ProxyNode],
@@ -121,7 +233,14 @@ final class SubscriptionManager: ObservableObject {
             timeZoneID: sub.urlDateTimeZoneID
         )
 
-        var payload: Data?
+        let previousNodes = existingNodes.filter { $0.subscriptionID == sub.id }
+        let missingNames = Set(previousNodes.lazy.filter {
+            !$0.pendingRemoval && $0.missingCount > 0 && subscription.mergeByName == true
+        }.map { NodeFingerprint.identityKey(from: $0, mergeByName: true) })
+        let recheck = !missingNames.isEmpty || previousNodes.contains {
+            !$0.pendingRemoval && SubscriptionNotices.isQuota($0) && $0.lastAvailableAt == nil && !$0.lastTestStatus.isUsable
+        }
+        var accepted: (parsed: ParseResult, hash: String, notices: SubscriptionNotices)?
         var actualURL: String?
         var httpStatus: Int?
         var usedFallback = false
@@ -137,10 +256,11 @@ final class SubscriptionManager: ObservableObject {
                 // Never reuse validators across different dated URLs — otherwise a date
                 // change can get a spurious 304 and skip merge entirely.
                 let sameURL = sub.lastResolvedURL == resolved
+                let useValidators = sameURL && !recheck && SubscriptionEndpoints.sharedHost(previousNodes) == nil
                 var response = try await fetcher.fetch(
                     urlString: resolved,
-                    etag: sameURL ? sub.etag : nil,
-                    lastModified: sameURL ? sub.lastModified : nil,
+                    etag: useValidators ? sub.etag : nil,
+                    lastModified: useValidators ? sub.lastModified : nil,
                     fallbackNodes: existingNodes
                 )
                 if response.usedTemporaryProxy {
@@ -148,7 +268,8 @@ final class SubscriptionManager: ObservableObject {
                 }
                 httpStatus = response.statusCode
                 if response.notModified {
-                    if sameURL {
+                    if useValidators {
+                        if let userInfo = response.userInfo { sub.providerTraffic = userInfo }
                         sub.lastSuccessAt = Date()
                         sub.lastHTTPStatus = 304
                         sub.lastError = nil
@@ -189,18 +310,34 @@ final class SubscriptionManager: ObservableObject {
 
                 // Probe parse before accepting.
                 updateState = .parsing
-                let parsed = try await Task.detached(priority: .utility) {
-                    try SubscriptionContentParser.parse(data: response.data)
+                let (parsed, notices) = try await Task.detached(priority: .utility) {
+                    var parsed = try SubscriptionContentParser.parse(data: response.data)
+                    let notices = SubscriptionNotices(parsed.validNodes)
+                    parsed.validNodes.removeAll(where: notices.contains)
+                    return (parsed, notices)
                 }.value
                 guard !parsed.validNodes.isEmpty else {
                     lastFailureReason = "未解析到有效节点"
                     continue
                 }
 
-                payload = response.data
+                var effective = parsed
+                var hash = CryptoUtil.sha256Hex(response.data)
+                if let diversified = await diversifiedEndpoints(for: parsed.validNodes, url: resolved,
+                                                                existing: sameURL ? previousNodes : [], fallbackNodes: existingNodes) {
+                    effective.validNodes = diversified
+                    hash = CryptoUtil.sha256Hex(hash + diversified.map { NodeFingerprint.make(from: $0) }.joined())
+                    // Validators only cover the primary body, not the selected ports.
+                    response.etag = nil
+                    response.lastModified = nil
+                    logger.info("订阅 \(sub.name) 已匹配同一订阅的多入口配置", category: .subscription)
+                }
+                try Task.checkCancellation()
+                accepted = (effective, hash, notices)
                 actualURL = resolved
                 etag = response.etag
                 lastModified = response.lastModified
+                if let userInfo = response.userInfo { sub.providerTraffic = userInfo }
                 usedFallback = index > 0
                 resolvedDateText = formatDate(date, timeZoneID: sub.urlDateTimeZoneID)
                 sub.lastResolvedDate = date
@@ -215,7 +352,7 @@ final class SubscriptionManager: ObservableObject {
             }
         }
 
-        guard let payload, let actualURL else {
+        guard let (parsed, newHash, notices) = accepted, let actualURL else {
             let detail = lastFailureReason.map { "（\($0)）" } ?? ""
             sub.lastError = "更新失败，仍使用上次成功数据\(detail)"
             sub.lastHTTPStatus = httpStatus
@@ -234,16 +371,21 @@ final class SubscriptionManager: ObservableObject {
             return (sub, existingNodes, log)
         }
 
-        let newHash = CryptoUtil.sha256Hex(payload)
-        if newHash == sub.contentHash {
+        // Only re-merge an unchanged body if it can actually repair a legacy
+        // row. Otherwise each refresh ages unrelated missing nodes again.
+        let canRepair = recheck && (previousNodes.contains { !$0.pendingRemoval && notices.replaces($0) }
+            || (!missingNames.isEmpty && parsed.validNodes.contains {
+                missingNames.contains(NodeFingerprint.identityKey(from: $0, mergeByName: true))
+            }))
+        if !canRepair, newHash == sub.contentHash {
             // Same body as last time — still refresh resolved URL / message, but no merge work.
             let previousURL = sub.lastResolvedURL
             sub.lastSuccessAt = Date()
             sub.lastError = nil
             sub.resolvedURL = actualURL
             sub.lastResolvedURL = actualURL
-            sub.etag = etag ?? sub.etag
-            sub.lastModified = lastModified ?? sub.lastModified
+            sub.etag = etag
+            sub.lastModified = lastModified
             if previousURL != actualURL {
                 sub.statusMessage = usedFallback
                     ? "今日订阅尚未发布，沿用 \(resolvedDateText ?? "")（节点内容与上次相同）"
@@ -272,13 +414,7 @@ final class SubscriptionManager: ObservableObject {
         }
 
         do {
-            updateState = .parsing
-            let parsed = try await Task.detached(priority: .userInitiated) {
-                try SubscriptionContentParser.parse(data: payload)
-            }.value
-            guard !parsed.validNodes.isEmpty else {
-                throw ParserError.noValidNodes
-            }
+            try Task.checkCancellation()
 
             // Destructive overwrite protection
             let oldForSub = existingNodes.filter { $0.subscriptionID == sub.id }
@@ -316,7 +452,8 @@ final class SubscriptionManager: ObservableObject {
             }.value
 
             updateState = .merging
-            let oldNodes = existingNodes.filter { $0.subscriptionID == sub.id }
+            let oldNodes = previousNodes.filter { !notices.replaces($0) }
+            let retired = previousNodes.filter(notices.replaces)
             let otherNodes = existingNodes.filter { $0.subscriptionID != sub.id }
             let incoming = SubscriptionMerger.excludingCleanedNodes(
                 normalized, oldNodes: oldNodes,
@@ -325,11 +462,19 @@ final class SubscriptionManager: ObservableObject {
             let plan = await Task.detached(priority: .utility) {
                 SubscriptionMerger.buildPlan(
                     mode: mergeInput.updateMode, oldNodes: oldNodes, newNodes: incoming,
-                    missingLimit: mergeInput.smartMergeMissingLimit, preserveNodeIDs: preserveNodeIDs
+                    missingLimit: mergeInput.smartMergeMissingLimit, preserveNodeIDs: preserveNodeIDs,
+                    mergeByName: mergeInput.mergeByName == true
                 )
             }.value
 
-            let resulting = otherNodes + plan.resultingNodes
+            let retained = retired.compactMap { node -> ProxyNode? in
+                guard node.isFavorite || preserveNodeIDs.contains(node.id) || !(node.note ?? "").isEmpty else { return nil }
+                var copy = node
+                copy.pendingRemoval = true
+                return copy
+            }
+            let resulting = otherNodes + plan.resultingNodes + retained
+            let removed = plan.removedCount + retired.filter { !$0.pendingRemoval }.count
             sub.contentHash = newHash
             sub.etag = etag
             sub.lastModified = lastModified
@@ -345,7 +490,7 @@ final class SubscriptionManager: ObservableObject {
                 sub.statusMessage = "今日订阅尚未发布，当前使用：\(resolvedDateText ?? "")"
             } else {
                 sub.statusMessage =
-                    "更新成功 · 新增 \(plan.addedCount) · 更新 \(plan.updatedCount) · 移除 \(plan.removedCount)"
+                    "更新成功 · 新增 \(plan.addedCount) · 更新 \(plan.updatedCount) · 移除 \(removed)"
             }
 
             let log = SubscriptionUpdateLog(
@@ -357,7 +502,7 @@ final class SubscriptionManager: ObservableObject {
                 fetchedCount: parsed.validNodes.count,
                 addedCount: plan.addedCount,
                 updatedCount: plan.updatedCount,
-                removedCount: plan.removedCount,
+                removedCount: removed,
                 duplicateCount: plan.duplicateCount,
                 invalidCount: parsed.invalidCount,
                 contentHash: newHash,
@@ -367,7 +512,7 @@ final class SubscriptionManager: ObservableObject {
 
             updateState = .completed
             logger.info(
-                "订阅 \(sub.name) 更新成功：+\(plan.addedCount) ~\(plan.updatedCount) -\(plan.removedCount)",
+                "订阅 \(sub.name) 更新成功：+\(plan.addedCount) ~\(plan.updatedCount) -\(removed)",
                 category: .subscription
             )
             return (sub, resulting, log)
@@ -455,7 +600,8 @@ final class SubscriptionManager: ObservableObject {
         let plan = await Task.detached(priority: .utility) {
             SubscriptionMerger.buildPlan(
                 mode: mergeInput.updateMode, oldNodes: oldForSub, newNodes: incoming,
-                missingLimit: mergeInput.smartMergeMissingLimit, preserveNodeIDs: preserveNodeIDs
+                missingLimit: mergeInput.smartMergeMissingLimit, preserveNodeIDs: preserveNodeIDs,
+                mergeByName: mergeInput.mergeByName == true
             )
         }.value
         let merged = others + plan.resultingNodes

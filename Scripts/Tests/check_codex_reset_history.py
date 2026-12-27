@@ -103,11 +103,48 @@ import Foundation
         let five = CodexResetHistory.periods(rollover, minutes: 300, now: date(18_030))
         precondition(five.count == 2 && five[0].end.date == date(18_000) && five[1].start.date == date(18_000),
             "Small deadline jitter must not leave a gap that drops boundary usage")
+        let sliding = [observation(0, 18_000)] + (0..<6).map { index in
+            let timestamp = 18_000 + Double(index) * 300
+            return observation(timestamp, timestamp + 18_000)
+        }
+        let slidingPeriods = CodexResetHistory.periods(sliding, minutes: 300, now: date(19_510))
+        precondition(slidingPeriods.count == 2 && slidingPeriods[1].interval.duration == 18_000,
+            "A resetsAt that slides with each poll is still one five-hour window")
+        let credited = [observation(0, 18_000), observation(300, 18_000), observation(600, 18_600)]
+        let creditedPeriods = CodexResetHistory.periods(credited, minutes: 300, now: date(610))
+        precondition(creditedPeriods.count == 2 && creditedPeriods[1].end.date == date(18_600),
+            "A deadline that outruns the clock is a new reset window")
         let afterIdle = CodexResetHistory.periods([observation(0, 18_000), observation(18_200, 36_200)],
             minutes: 300, now: date(18_210))
         precondition(afterIdle[1].start.date == date(18_200) && afterIdle[0].end.date == date(18_000),
             "A new window starts at its own reset minus five hours, excluding the preceding idle gap")
         precondition(afterIdle[1].interval.duration == 18_000 && afterIdle[1].start.kind == .inferredStart)
+
+        // Replay irregular polls including the reported 19:48–20:18 gap and a much longer pause.
+        func idle(_ t: Double, hasUsage: Bool = false) -> CodexResetObservation {
+            CodexResetObservation(timestamp: date(t), accountID: "account-a", limitID: "codex",
+                fiveHourResetsAt: date(t + 17998), fiveHourUsedPercent: 0, weeklyResetsAt: date(week),
+                weeklyUsedPercent: 100, hasTokenUsage: hasUsage)
+        }
+        let idleRows = [0, 55, 115, 300, 600, 1719, 1799, 2100, 9000, 36000].map { idle(Double($0)) }
+        let idlePeriods = CodexResetHistory.periods(idleRows, minutes: 300, now: date(36010),
+                                                   latestResetsAt: idleRows.last?.fiveHourResetsAt)
+        precondition(idlePeriods.count == 1 && idlePeriods[0].end.kind == .unavailable &&
+                     idlePeriods[0].interval.duration == 18000 && idlePeriods[0].accountID == "account-a")
+        precondition(summary(idleRows).naturalResets == 0 && summary(idleRows).unattributedChanges == 0)
+        let activeWeek = CodexResetHistory.periods(idleRows, minutes: 10080, now: date(36010))
+        precondition(activeWeek.count == 1 && activeWeek[0].end.date == date(week))
+        let between = [observation(-20_000, -2000)] + idleRows + [idle(37_000, hasUsage: true)]
+        let resumed = CodexResetHistory.periods(between, minutes: 300, now: date(37_010))
+        precondition(resumed.count == 2 && resumed[1].start.date == date(36_998) && resumed[1].interval.duration == 18000,
+                     "The first real request still counts when quota usage rounds to zero")
+        precondition(summary(between).unattributedChanges == 0)
+        let gap = CodexResetHistory.periods([observation(100, 18000)] + idleRows, minutes: 300, now: date(90000))
+        precondition(gap.count == 2 && gap[1].interval.duration == 18000 && gap[1].end.kind == .unavailable)
+        let delayed = CodexResetHistory.periods([observation(100, 18000, week: week),
+            observation(120000, 138000, week: week + 100000)], minutes: 10080, now: date(120010))
+        precondition(delayed[0].end.date == date(100000) && delayed[1].start.date == date(100000),
+                     "A response just before a delayed notification belongs to the new week")
 
         let timerDrift = [observation(100, 18_000, week: week),
                           observation(200, 18_075, week: week + 75),
@@ -130,6 +167,11 @@ import Foundation
         precondition(unknownPeriod[0].end.kind == .unavailable)
         let staleLive = CodexResetHistory.periods(earlyRows, minutes: 10080, now: date(100_020), latestResetsAt: date(week))
         precondition(staleLive.count == 2 && staleLive.last?.end.date == date(week + 100_000))
+        precondition(staleLive.last?.accountID == "account-a", "A live window keeps the account already observed")
+        let namedLive = CodexResetHistory.periods([], minutes: 10080, now: date(100), latestResetsAt: date(week), liveAccountID: "account-b")
+        precondition(namedLive.count == 1 && namedLive[0].accountID == "account-b")
+        let carriedLive = CodexResetHistory.periods([observation(0, 18_000)], minutes: 300, now: date(20_000), latestResetsAt: date(36_000))
+        precondition(carriedLive.count == 2 && carriedLive.last?.accountID == "account-a")
         print("Codex quota periods: natural/early reset, gap, jitter, account and missing-deadline checks passed")
     }
 }

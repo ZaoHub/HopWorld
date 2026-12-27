@@ -33,7 +33,12 @@ enum NodeTestStatus {
 enum ConnectionError: Error { case cancelled, noCandidates, connectFailed }
 struct ApplicationProxyError: Error {}
 struct FixtureLabel { var displayName = "fixture" }
+@MainActor final class ExchangeController {
+    static let shared = ExchangeController()
+    func connectListed(_ node: ProxyNode) async { fatalError("unexpected exchange connection") }
+}
 struct ProxyNode {
+    var isExchangeLease = false
     let id = UUID()
     var name: String
     var countryCode: String?
@@ -91,6 +96,7 @@ __POLICY__
 }
 @MainActor final class ConnectionManager {
     var state = ConnectionState()
+    var sessionReady = false
     var activeSettings: AppSettings?
     var isBusy = false
     var failoverStatus: String?
@@ -132,6 +138,8 @@ enum TestPhase { case finished, paused }
 @MainActor final class TestManager { var isTesting = false; var phase = TestPhase.finished }
 @MainActor final class Store { func saveStartupConnectionIntent(_ intent: StartupConnectionIntent) {} }
 @MainActor final class AppState {
+    func requireInternet(userInitiated: Bool) async -> Bool { true }
+    func nodeSubscriptionEnabled(_ node: ProxyNode) -> Bool { true }
     var nodes: [ProxyNode] = []
     var settings = AppSettings()
     let connection = ConnectionManager()

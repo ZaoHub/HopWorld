@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>跃界 HopWorld — VNP节点可视化代理客户端</title>
-  <meta name="description" content="跃界 HopWorld 是 macOS 与 iOS 原生 VNP/代理节点可视化客户端：支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2 等 11 种协议，订阅测速、按国家一键连接。macOS 另有规则/全局/分应用 TUN 与软路由。开源 MIT。">
-  <meta name="keywords" content="跃界,HopWorld,macOS代理,VNP节点,可视化代理客户端,Xray,sing-box,VLESS,VMess,Trojan,Shadowsocks,Hysteria2,TUN,节点测速,订阅导入,开源代理">
+  <title>跃界 HopWorld 3.0 — macOS 分应用代理与节点管理</title>
+  <meta name="description" content="跃界是 macOS 与 iOS 原生代理客户端。Mac 版可为应用单独选节点、验证出口和查看流量，支持插件中心、WebRTC 检测、订阅测速和局域网软路由。">
+  <meta name="keywords" content="跃界,HopWorld,macOS代理,分应用代理,可视化代理客户端,Xray,sing-box,VLESS,VMess,Trojan,Shadowsocks,Hysteria2,TUN,节点测速,订阅导入,开源代理">
   <meta name="author" content="ZaoHub">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="googlebot" content="index, follow">
@@ -25,17 +25,17 @@
   <meta property="og:locale" content="zh_CN">
   <meta property="og:site_name" content="跃界 HopWorld">
   <meta property="og:url" content="https://zaohub.github.io/HopWorld/">
-  <meta property="og:title" content="跃界 HopWorld — VNP节点可视化代理客户端">
-  <meta property="og:description" content="macOS 与 iOS 原生可视化代理客户端。11 种节点协议、订阅测速、按国家连接。macOS 另有 TUN 与软路由。开源 MIT。">
+  <meta property="og:title" content="跃界 HopWorld 3.0 — macOS 分应用代理与节点管理">
+  <meta property="og:description" content="跃界是 macOS 与 iOS 原生代理客户端。Mac 版可为应用单独选节点、验证出口和查看流量，支持插件中心、WebRTC 检测、订阅测速和局域网软路由。">
   <meta property="og:image" content="https://zaohub.github.io/HopWorld/assets/screenshots/promo-desktop.jpg">
   <meta property="og:image:type" content="image/jpeg">
-  <meta property="og:image:width" content="1024">
-  <meta property="og:image:height" content="576">
+  <meta property="og:image:width" content="8192">
+  <meta property="og:image:height" content="4608">
   <meta property="og:image:alt" content="跃界 HopWorld 宣传视觉">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="跃界 HopWorld — VNP节点可视化代理客户端">
-  <meta name="twitter:description" content="macOS 与 iOS 原生可视化代理客户端。多协议节点、订阅测速、国家一键连接。macOS 另有 TUN 接管。">
+  <meta name="twitter:title" content="跃界 HopWorld 3.0 — macOS 分应用代理与节点管理">
+  <meta name="twitter:description" content="跃界是 macOS 与 iOS 原生代理客户端。Mac 版可为应用单独选节点、验证出口和查看流量，支持插件中心、WebRTC 检测、订阅测速和局域网软路由。">
   <meta name="twitter:image" content="https://zaohub.github.io/HopWorld/assets/screenshots/promo-desktop.jpg">
   <meta name="twitter:image:alt" content="跃界 HopWorld 宣传视觉">
 
@@ -47,7 +47,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="./assets/css/landing.css?v=20261116a">
+  <link rel="stylesheet" href="./assets/css/landing.css?v=20261228">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -57,10 +57,15 @@
         "@id": "https://zaohub.github.io/HopWorld/#website",
         "url": "https://zaohub.github.io/HopWorld/",
         "name": "跃界 HopWorld",
-        "alternateName": ["HopWorld", "跃界"],
-        "description": "macOS 与 iOS 原生 VNP/代理节点可视化客户端官方落地页。",
+        "alternateName": [
+          "HopWorld",
+          "跃界"
+        ],
+        "description": "macOS 与 iOS 原生 代理节点可视化客户端官方落地页。",
         "inLanguage": "zh-Hans",
-        "publisher": { "@id": "https://zaohub.github.io/HopWorld/#org" }
+        "publisher": {
+          "@id": "https://zaohub.github.io/HopWorld/#org"
+        }
       },
       {
         "@type": "Organization",
@@ -68,7 +73,9 @@
         "name": "ZaoHub",
         "url": "https://github.com/ZaoHub",
         "logo": "https://zaohub.github.io/HopWorld/assets/brand/logo.png",
-        "sameAs": ["https://github.com/ZaoHub/HopWorld"]
+        "sameAs": [
+          "https://github.com/ZaoHub/HopWorld"
+        ]
       },
       {
         "@type": "SoftwareApplication",
@@ -78,13 +85,16 @@
         "applicationCategory": "UtilitiesApplication",
         "applicationSubCategory": "NetworkProxy",
         "operatingSystem": "macOS 13.0+",
-        "softwareVersion": "2.1.0",
-        "downloadUrl": "https://github.com/ZaoHub/HopWorld/releases/tag/v2.1.0",
-        "installUrl": "https://github.com/ZaoHub/HopWorld/releases/tag/v2.1.0",
+        "softwareVersion": "3.0.0",
+        "downloadUrl": "https://github.com/ZaoHub/HopWorld/releases/tag/v3.0.0",
+        "installUrl": "https://github.com/ZaoHub/HopWorld/releases/tag/v3.0.0",
         "url": "https://zaohub.github.io/HopWorld/",
         "image": "https://zaohub.github.io/HopWorld/assets/screenshots/promo.png",
         "description": "macOS 原生可视化代理客户端。支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2、MASQUE、TUIC、AnyTLS、WireGuard、SOCKS5、HTTP；订阅测速、按国家一键连接、规则/全局/分应用 TUN、应用连通探测与 Codex 重置提醒。",
         "featureList": [
+          "应用独立节点、固定节点与独立优选",
+          "插件中心，支持虚拟定位和 Exchange",
+          "WebRTC 线路检查与应用流量验证",
           "软路由：另开一份核心，供同一局域网的其它设备使用，不改本机主连接",
           "11 种节点协议统一导入、测试与连接",
           "订阅导入、分享链接与 Clash YAML 轻量解析",
@@ -106,8 +116,13 @@
         "codeRepository": "https://github.com/ZaoHub/HopWorld",
         "isAccessibleForFree": true,
         "inLanguage": "zh-Hans",
-        "author": { "@id": "https://zaohub.github.io/HopWorld/#org" },
-        "publisher": { "@id": "https://zaohub.github.io/HopWorld/#org" }
+        "author": {
+          "@id": "https://zaohub.github.io/HopWorld/#org"
+        },
+        "publisher": {
+          "@id": "https://zaohub.github.io/HopWorld/#org"
+        },
+        "releaseNotes": "https://github.com/ZaoHub/HopWorld/blob/main/CHANGELOG.md"
       },
       {
         "@type": "SoftwareApplication",
@@ -132,13 +147,57 @@
         "codeRepository": "https://github.com/ZaoHub/HopWorld",
         "isAccessibleForFree": true,
         "inLanguage": "zh-Hans",
-        "author": { "@id": "https://zaohub.github.io/HopWorld/#org" },
-        "publisher": { "@id": "https://zaohub.github.io/HopWorld/#org" }
+        "author": {
+          "@id": "https://zaohub.github.io/HopWorld/#org"
+        },
+        "publisher": {
+          "@id": "https://zaohub.github.io/HopWorld/#org"
+        }
       },
       {
         "@type": "FAQPage",
         "@id": "https://zaohub.github.io/HopWorld/#faq",
         "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "第一次使用需要准备什么？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "下载与芯片匹配的安装包，核对 SHA-256 后把跃界拖到「应用程序」。在「关于 → 管理更新」安装所需内核，导入自己的节点或订阅，测速后选择节点连接。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "切换一个应用的节点会影响其他应用吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "按钮显示「仅切换此应用」时只重启该应用的转发进程。显示「保存并重连」时会重建 TUN，其他受接管应用的连接也可能中断。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "启用定位插件会立刻改变系统位置吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "单独启用插件不会申请更改系统位置。打开「Mac 定位」后还需确认目标和管理员授权。关闭时会尝试恢复原设置。如果提示恢复未完成，请先在插件页完成恢复。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "为什么 Safari 页面仍然显示原位置？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "扩展签名、Safari 扩展开关和网站访问权限都会影响网页定位。公开版采用 ad-hoc 签名，Safari 默认可能忽略该扩展。请在实际网页核对结果。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "公开版包含哪些网络保护？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "公开版支持系统代理、全局和分应用 TUN，可检测 WebRTC 线路。系统 VPN 和系统过滤扩展需要另外签名及授权。限制非代理 UDP 可能影响通话，也无法阻止所有直连。"
+            }
+          },
           {
             "@type": "Question",
             "name": "软路由会改掉本机正在用的节点吗？",
@@ -152,31 +211,31 @@
             "name": "跃界 HopWorld 是什么？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "跃界 HopWorld 是 macOS 与 iOS 原生可视化代理客户端，用 SwiftUI 编写。macOS 版基于 Xray 与 sing-box，支持多协议节点导入、测速、按国家连接与 TUN 接管。iOS 1.1.0 可导入订阅或分享链接、测速，并通过系统 VPN 连接，安装包供 TrollStore 使用。"
+              "text": "跃界 HopWorld 是 macOS 与 iOS 原生可视化代理客户端（SwiftUI）。macOS 版面向订阅导入、测速、按国家一键连接，以及规则 / 全局 / 分应用 TUN，内核使用 Xray 与 sing-box。iOS 1.1.0 可导入订阅或分享链接、测速，并通过系统 VPN 连接。"
             }
           },
           {
             "@type": "Question",
-            "name": "HopWorld 支持哪些代理协议？",
+            "name": "支持哪些节点协议？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2、MASQUE、TUIC、AnyTLS、WireGuard、SOCKS5、HTTP 共 11 种节点协议。REALITY 是 VLESS、VMess、Trojan 的安全层，不是第 12 种协议。首页协议覆盖同时列出传输、Shadowsocks 加密和明确未接入的协议。"
+              "text": "统一支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2、MASQUE、TUIC、AnyTLS、WireGuard、SOCKS5、HTTP 共 11 种。REALITY 是安全层，不是第 12 种协议。传输、加密名称和未接入项见本页协议覆盖。"
             }
           },
           {
             "@type": "Question",
-            "name": "系统要求是什么？如何下载？",
+            "name": "系统要求与下载方式？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "macOS 需要 13.0 及以上，可下载 Apple Silicon 或 Intel 的 DMG，安装包为 ad-hoc 签名，未做 Apple 公证。iOS 客户端最低目标为 iOS 13，主 App 与 VPN 扩展均为 1.1.0，提供 TrollStore 安装包。该 iOS 安装包已通过构建、签名和完整性检查，尚未在手机上安装验证。"
+              "text": "macOS 13.0+ 可下载 Apple Silicon 或 Intel 的 DMG，安装包为 ad-hoc 签名，未做 Apple 公证。iOS 13+ 提供 TrollStore 安装包，主 App 与 VPN 扩展均为 1.1.0。这个 iOS 安装包已通过构建、签名和完整性检查，尚未在手机上安装验证。"
             }
           },
           {
             "@type": "Question",
-            "name": "HopWorld 是否开源？",
+            "name": "是否开源？许可证是什么？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "是。HopWorld 自有源码采用 MIT License，仓库地址为 https://github.com/ZaoHub/HopWorld。外部代理内核与规则数据遵循各自上游许可证。"
+              "text": "是。HopWorld 自有源码采用 MIT License，仓库：github.com/ZaoHub/HopWorld。外部代理内核与规则数据遵循各自上游许可证。"
             }
           }
         ]
@@ -239,8 +298,10 @@
       </span>
     </a>
     <nav class="nav" aria-label="页面导航">
+      <a href="#updates">3.0 更新</a>
+      <a class="nav-hide-sm" href="#plugins">插件</a>
       <a class="nav-hide-sm" href="#soft-route">软路由</a>
-      <a class="nav-hide-sm" href="#features">能力</a>
+      <a class="nav-hide-sm" href="#features">功能</a>
       <a class="nav-hide-sm" href="#protocols">协议</a>
       <a class="nav-hide-sm" href="#gallery">界面</a>
       <a class="nav-hide-sm" href="#faq">问答</a>
@@ -251,40 +312,22 @@
 
   <main id="top">
     <section class="hero" aria-label="首屏">
-      <div class="hero-media" aria-hidden="true">
-        <!-- Desktop default: landscape. Phone only swaps to portrait. -->
-        <img
-          class="hero-img hero-img-desktop"
-          src="./assets/screenshots/promo-desktop.jpg?v=20261106-full"
-          alt=""
-          width="8192"
-          height="4608"
-          fetchpriority="high"
-          decoding="async"
-        >
-        <img
-          class="hero-img hero-img-mobile"
-          src="./assets/screenshots/promo.png"
-          alt=""
-          width="1024"
-          height="1536"
-          decoding="async"
-          loading="lazy"
-        >
-        <div class="hero-veil"></div>
-        <div class="hero-orbit"></div>
-      </div>
       <div class="hero-content">
         <h1 class="hero-brand reveal">
-          <span class="hero-kicker">HopWorld</span>
-          <span class="hero-word">跃界</span>
+          <span class="hero-kicker">HopWorld · macOS 3.0.0</span>
+          <span class="hero-word">为每个应用<br>选一条线路</span>
         </h1>
-        <p class="hero-lead reveal" style="--d: 1">用更稳的连接，打开更大的世界。macOS 与 iOS 原生可视化代理客户端。</p>
+        <p class="hero-lead reveal" style="--d: 1">浏览器跟随主节点，开发工具固定出口，其他应用按实测延迟自动优选。在跃界里查看每条线路的出口和流量。</p>
         <div class="cta-row reveal" style="--d: 2">
-          <a class="btn btn-primary" href="#download">下载安装包</a>
-          <a class="btn btn-ghost" href="https://github.com/ZaoHub/HopWorld" rel="noopener noreferrer">查看源码</a>
+          <a class="btn btn-primary" href="#download">下载跃界</a>
+          <a class="btn btn-ghost" href="#updates">查看 3.0 更新</a>
         </div>
+        <p class="hero-os">macOS 13+ · Apple Silicon / Intel <a href="#ios-download">iOS 版 ↗</a></p>
       </div>
+      <picture class="hero-media">
+        <source media="(max-width: 540px)" srcset="./assets/screenshots/hero-mobile.webp" width="1024" height="1536">
+        <img class="hero-img" src="./assets/screenshots/hero-wide.webp" alt="跃界宣传画，俯瞰由网络连接的城市地标" width="2400" height="1350" fetchpriority="high" decoding="async">
+      </picture>
     </section>
 
     <section class="stats" aria-label="关键数字">
@@ -302,12 +345,63 @@
       </div>
       <div class="stat reveal" style="--d: 3">
         <div class="stat-num"><span data-count="13">13</span><small>+</small></div>
-        <div class="stat-label">macOS 版本</div>
+        <div class="stat-label">最低 macOS 版本</div>
+      </div>
+    </section>
+
+    <section class="section" id="updates" aria-labelledby="updates-title">
+      <p class="section-kicker reveal">macOS 3.0.0 · 2026.12.28</p>
+      <h2 class="section-title reveal" id="updates-title">分应用选点与验证</h2>
+      <p class="section-copy reveal">在「路由 → 规则代理 → 按应用代理」添加应用，保存后启用「仅指定应用（TUN）」。每个应用都能单独选线路。</p>
+      <div class="policy-list">
+        <article class="reveal">
+          <span>01</span><h3>跟随主节点</h3>
+          <p>使用主连接。主节点切换时，应用一起切换，适合需要共用出口的应用。</p>
+        </article>
+        <article class="reveal">
+          <span>02</span><h3>固定节点</h3>
+          <p>始终使用指定节点。节点被移除或禁用时暂停该应用的转发，等待你重新选择。</p>
+        </article>
+        <article class="reveal">
+          <span>03</span><h3>独立优选</h3>
+          <p>在指定地区内，按这个应用的实测延迟排列候选节点。线路异常时单独换线。</p>
+        </article>
+      </div>
+      <div class="check-route reveal">
+        <h3>怎样确认应用走了新线路？</h3>
+        <p>在「测试中心 → 应用连通」点「测当前线路」，然后回到目标应用发起新请求。点击跃界底栏的应用图标，核对出口 IP 与流量变化。探测通过并观察到流量后，状态点才会变绿。</p>
+      </div>
+      <p class="more-links reveal"><a href="https://github.com/ZaoHub/HopWorld/blob/main/README.md#不同应用使用不同节点macos">分应用设置指南 ↗</a><a href="https://github.com/ZaoHub/HopWorld/blob/main/CHANGELOG.md">完整更新日志 ↗</a><a href="#plugins">了解插件中心 ↓</a></p>
+    </section>
+
+    <section class="section" id="plugins" aria-labelledby="plugins-title">
+      <p class="section-kicker reveal">Plugins</p>
+      <h2 class="section-title reveal" id="plugins-title">插件中心</h2>
+      <p class="section-copy reveal">在侧栏打开「插件」，检查更新、阅读权限说明，选择「验证并安装」。安装完成后手动启用。连接、测速和选点无需安装插件。</p>
+      <div class="plugin-grid">
+        <article class="reveal">
+          <div class="plugin-heading">
+            <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M26 13c0 8-10 16-10 16S6 21 6 13a10 10 0 0 1 20 0Z"/><circle cx="16" cy="13" r="3.5"/></svg>
+            <h3>虚拟定位</h3><span>v2.0.0</span>
+          </div>
+          <p>跟随主节点或独立应用的出口地区，也可指定坐标。通过定位一致性检测，分别核对系统位置、浏览器回执和节点出口。</p>
+          <p>Mac 定位会影响整台设备，需另行确认并授权。旧版用户请先恢复原定位，升级后重新选择跟随应用和浏览器坐标。</p>
+          <div class="more-links"><a href="https://github.com/ZaoHub/HopWorld/blob/main/docs/macos-plugin-architecture.md#mac-定位">授权与恢复 ↗</a><a href="https://github.com/ZaoHub/HopWorld-Location/releases/tag/v2.0.0">插件发布页 ↗</a></div>
+        </article>
+        <article class="reveal">
+          <div class="plugin-heading">
+            <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 10h24l-6-6m6 18H4l6 6"/></svg>
+            <h3>Exchange</h3><span>v0.2.0</span>
+          </div>
+          <p>连接自己的平台和身份服务，登录后查看报价、余额与短期租约。兑换前核对额度和使用期限，临时节点不会写入订阅。</p>
+          <p>安装时需要逐项同意五项权限。启用后不会自动兑换。撤销权限会断开 Exchange 连接。</p>
+          <div class="more-links"><a href="https://github.com/ZaoHub/HopWorld/blob/main/docs/hwx-client-lifecycle.md">使用指南 ↗</a><a href="https://github.com/ZaoHub/HopWorld-Exchange/releases/tag/v0.2.0">插件发布页 ↗</a></div>
+        </article>
       </div>
     </section>
 
     <section class="section" id="soft-route" aria-labelledby="soft-route-title">
-      <p class="section-kicker reveal">2.0</p>
+      <p class="section-kicker reveal">Local network</p>
       <h2 class="section-title reveal" id="soft-route-title">软路由</h2>
       <p class="section-copy reveal">手机和平板不必再装自己的代理 App。和这台 Mac 处在同一局域网时，把代理地址指过来，就能用这份节点访问外部网络。本机正在用的连接不会被换掉。</p>
       <div class="route-panel reveal">
@@ -317,14 +411,14 @@
           <p><span>按组测试</span>只测勾选的订阅组，禁用的组也能用于软路由。</p>
           <p><span>自动换线</span>可自动优选。延时过高时按排名换到下一个，也可以定时测试、定时更新订阅。</p>
         </div>
-        <p class="route-note">首次开启时，系统可能会询问是否允许入站连接。目前只使用 IPv4 局域网地址。</p>
+        <p class="route-note">请只在受信任的 IPv4 局域网启用。首次开启时，系统可能会询问是否允许入站连接。</p>
       </div>
     </section>
 
     <section class="section" id="features" aria-labelledby="features-title">
       <p class="section-kicker reveal">Capabilities</p>
-      <h2 class="section-title reveal" id="features-title">把连接、测速与健康放在同一处</h2>
-      <p class="section-copy reveal">从订阅导入到按国家连接，从应用连通探测到 Codex 重置提醒，跃界把日常代理工作流收进一个原生窗口。</p>
+      <h2 class="section-title reveal" id="features-title">日常连接与网络检测</h2>
+      <p class="section-copy reveal">先导入自己的订阅或分享链接，再按地区挑选可用的节点。需要更多信息时，打开测试中心和网络健康中心。</p>
       <div class="feature-rail">
         <article class="feature-item reveal">
           <div class="feature-index">01</div>
@@ -351,7 +445,7 @@
           <div class="feature-index">04</div>
           <div>
             <h3>健康与提醒</h3>
-            <p>网络健康中心观察节点与应用状态；Codex / Cursor 用量卡片，以及可选的 Codex 重置 iMessage 提醒。</p>
+            <p>查看 Codex、Cursor 和 Claude 用量。Codex 支持按模型和额度周期查看 Token 统计，还可选择通过 iMessage 接收重置提醒。</p>
           </div>
         </article>
         <article class="feature-item reveal">
@@ -361,35 +455,50 @@
             <p>应用内在线安装更新 Xray、sing-box、GeoFiles；加密节点库与选择性口令便携备份。</p>
           </div>
         </article>
+        <article class="feature-item reveal">
+          <div class="feature-index">06</div>
+          <div>
+            <h3>WebRTC 与应用启动设置</h3>
+            <p>检查 WebRTC 线路，按需为 Chrome 限制非代理 UDP。为 Claude 桌面版配置专用代理后，可以在启动前核对出口。公开版不含系统级断线过滤。</p>
+            <div class="more-links"><a href="https://github.com/ZaoHub/HopWorld/tree/main/BrowserExtensions/HopWorld-WebRTC">Chrome 扩展 ↗</a><a href="https://github.com/ZaoHub/HopWorld/blob/main/docs/Claude应用网络保护.md">Claude 设置 ↗</a></div>
+          </div>
+        </article>
+        <article class="feature-item reveal">
+          <div class="feature-index">07</div>
+          <div>
+            <h3>订阅流量与配额</h3>
+            <p>按订阅查看用量和应用归属，为节点设置流量倍率，接近配额时接收提醒。可以在侧栏直接查看流量卡片。</p>
+          </div>
+        </article>
       </div>
     </section>
 
     <section class="section" id="gallery" aria-labelledby="gallery-title">
       <p class="section-kicker reveal">Product</p>
       <h2 class="section-title reveal" id="gallery-title">真实界面</h2>
-      <p class="section-copy reveal">首页、国家、订阅、路由与 Codex Token 统计——点击缩略图切换预览。</p>
+      <p class="section-copy reveal">点击缩略图查看首页、国家、订阅、路由与 Codex Token 统计。截图来自早期版本，部分控件在 3.0 中有调整。</p>
       <div class="shot-stage reveal">
         <div class="shot-main">
-          <img data-shot-main src="./assets/screenshots/home.png" alt="跃界首页" width="849" height="698">
+          <img loading="lazy" data-shot-main src="./assets/screenshots/home.png" alt="跃界首页" width="849" height="698">
         </div>
         <div class="shot-grid" role="list">
           <button class="shot-thumb is-active" type="button" role="listitem" data-shot-src="./assets/screenshots/home.png" data-shot-alt="跃界首页" aria-label="查看首页截图">
-            <img src="./assets/screenshots/home.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/home.png" alt="">
           </button>
           <button class="shot-thumb" type="button" role="listitem" data-shot-src="./assets/screenshots/countries.png" data-shot-alt="国家页" aria-label="查看国家页截图">
-            <img src="./assets/screenshots/countries.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/countries.png" alt="">
           </button>
           <button class="shot-thumb" type="button" role="listitem" data-shot-src="./assets/screenshots/subscriptions.png" data-shot-alt="订阅页" aria-label="查看订阅页截图">
-            <img src="./assets/screenshots/subscriptions.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/subscriptions.png" alt="">
           </button>
           <button class="shot-thumb" type="button" role="listitem" data-shot-src="./assets/screenshots/routing.png" data-shot-alt="路由页" aria-label="查看路由页截图">
-            <img src="./assets/screenshots/routing.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/routing.png" alt="">
           </button>
           <button class="shot-thumb" type="button" role="listitem" data-shot-src="./assets/screenshots/codex-tokens.png" data-shot-alt="Codex Token 统计" aria-label="查看 Codex Token 统计截图">
-            <img src="./assets/screenshots/codex-tokens.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/codex-tokens.png" alt="">
           </button>
           <button class="shot-thumb" type="button" role="listitem" data-shot-src="./assets/screenshots/promo.png" data-shot-alt="跃界宣传视觉" aria-label="查看宣传视觉">
-            <img src="./assets/screenshots/promo.png" alt="">
+            <img loading="lazy" src="./assets/screenshots/promo.png" alt="">
           </button>
         </div>
       </div>
@@ -453,7 +562,7 @@
             <p class="support-meta">hysteria2://、hy2:// · YAML hysteria2、hy2 · 通常 Xray hysteria 版本 2</p>
             <div class="support-split">
               <p><span class="support-label">已接入</span>密码、TLS，缺端口时默认 443。SNI、ALPN、insecure、pinSHA256。导出统一为 hysteria2://。</p>
-              <p><span class="support-label">未接入</span>混淆、多端口。insecure=1 且没有证书固定摘要时转 sing-box。</p>
+              <p><span class="support-label">扩展</span>salamander 混淆和端口跳跃使用 sing-box。混淆需提供 obfs-password，跳跃端口使用 ports 或 mport。</p>
             </div>
           </article>
           <article class="support-card">
@@ -576,8 +685,28 @@
     <section class="section" id="faq" aria-labelledby="faq-title">
       <p class="section-kicker reveal">FAQ</p>
       <h2 class="section-title reveal" id="faq-title">常见问题</h2>
-      <p class="section-copy reveal">关于软路由、产品定位、协议支持、系统要求与开源许可。</p>
+      <p class="section-copy reveal">安装、插件权限、线路验证和兼容性。</p>
       <div class="faq-list">
+        <details class="faq-item reveal">
+          <summary>第一次使用需要准备什么？</summary>
+          <p>下载与芯片匹配的安装包，核对 SHA-256 后把跃界拖到「应用程序」。在「关于 → 管理更新」安装所需内核，导入自己的节点或订阅，测速后选择节点连接。</p>
+        </details>
+        <details class="faq-item reveal">
+          <summary>切换一个应用的节点会影响其他应用吗？</summary>
+          <p>按钮显示「仅切换此应用」时只重启该应用的转发进程。显示「保存并重连」时会重建 TUN，其他受接管应用的连接也可能中断。</p>
+        </details>
+        <details class="faq-item reveal">
+          <summary>启用定位插件会立刻改变系统位置吗？</summary>
+          <p>单独启用插件不会申请更改系统位置。打开「Mac 定位」后还需确认目标和管理员授权。关闭时会尝试恢复原设置。如果提示恢复未完成，请先在插件页完成恢复。</p>
+        </details>
+        <details class="faq-item reveal">
+          <summary>为什么 Safari 页面仍然显示原位置？</summary>
+          <p>扩展签名、Safari 扩展开关和网站访问权限都会影响网页定位。公开版采用 ad-hoc 签名，Safari 默认可能忽略该扩展。请在实际网页核对结果。</p>
+        </details>
+        <details class="faq-item reveal">
+          <summary>公开版包含哪些网络保护？</summary>
+          <p>公开版支持系统代理、全局和分应用 TUN，可检测 WebRTC 线路。系统 VPN 和系统过滤扩展需要另外签名及授权。限制非代理 UDP 可能影响通话，也无法阻止所有直连。</p>
+        </details>
         <details class="faq-item reveal" style="--d: 0">
           <summary>软路由会改掉本机正在用的节点吗？</summary>
           <p>不会。手机和平板不必再装自己的代理 App。软路由另开一份 Xray，在局域网地址上提供 <strong>HTTP 17890</strong> 和 <strong>SOCKS5 17891</strong>。其它设备只填这个地址，不需要密码，也不需要 Shadowrocket 一类客户端。本机主连接、系统代理、TUN 和当前节点都保持原样。可以按订阅组测试、自动优选，延时过高时按排名换线，也可以定时测试和定时更新订阅。</p>
@@ -605,16 +734,22 @@
       <div class="download-panel reveal">
         <h2 id="download-title">下载跃界</h2>
         <div class="download-group">
-          <h3>macOS 2.1.0</h3>
-          <p>macOS 13.0 及以上。首次运行可在「关于 → 管理更新」安装 Xray；连接或测速时也会自动下载。安装包为 ad-hoc 签名，未做 Apple 公证。</p>
+          <h3>macOS 3.0.0</h3>
+          <p>需要 macOS 13 或更高版本。打开苹果菜单 → 关于本机。芯片为 M 系列请选择 Apple Silicon，处理器为 Intel 请选择 Intel。</p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/ZaoHub/HopWorld/releases/download/v2.1.0/HopWorld-2026-11-28-arm64.dmg">Apple Silicon · DMG</a>
-            <a class="btn btn-ghost" href="https://github.com/ZaoHub/HopWorld/releases/download/v2.1.0/HopWorld-2026-11-28-x86_64.dmg">Intel · DMG</a>
-            <a class="btn btn-ghost" href="https://github.com/ZaoHub/HopWorld/releases/tag/v2.1.0" rel="noopener noreferrer">v2.1.0 说明</a>
+            <a class="btn btn-primary" href="https://github.com/ZaoHub/HopWorld/releases/download/v3.0.0/HopWorld-2026-12-28-arm64.dmg">Apple Silicon · DMG</a>
+            <a class="btn btn-ghost" href="https://github.com/ZaoHub/HopWorld/releases/download/v3.0.0/HopWorld-2026-12-28-x86_64.dmg">Intel · DMG</a>
+            <a class="btn btn-ghost" href="https://github.com/ZaoHub/HopWorld/releases/tag/v3.0.0" rel="noopener noreferrer">v3.0.0 说明</a>
           </div>
-          <p class="download-note">若系统提示无法打开，可在「隐私与安全性」允许，或右键 App 选择打开。</p>
+          <p class="download-note">应用采用 ad-hoc 签名，未做 Apple 公证。安装前请下载 <a href="https://github.com/ZaoHub/HopWorld/releases/download/v3.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a> 核对文件。</p>
+          <details class="checksums">
+            <summary>如何核对 SHA-256？</summary>
+            <p>在「终端」输入 <code>shasum -a 256</code>，补一个空格，拖入下载的 DMG 后按回车。核对对应的摘要，结果不同请勿安装。</p>
+            <p>Apple Silicon<code class="digest">5c7c1f5095ab93a226de215ca9eded42b8952d047b00e79fef0604d6c27f7435</code></p>
+            <p>Intel<code class="digest">dd1780a2839231e4a94862f24fe2e65e6bfe5eed21d803e2fb948674b18421a2</code></p>
+          </details>
         </div>
-        <div class="download-group">
+        <div class="download-group" id="ios-download">
           <h3>iOS 1.1.0</h3>
           <p>iPhone / iPad，最低 iOS 13。主 App 与 VPN 扩展均为 1.1.0，通过 TrollStore 安装。可编辑订阅、选择测速目标，并按国家或超时自动换线。真机架构构建、签名和完整性检查已通过，这个安装包尚未在手机上安装验证。</p>
           <div class="cta-row">
@@ -632,13 +767,13 @@
       <div>© 跃界 HopWorld · MIT License</div>
       <div>
         <a href="https://github.com/ZaoHub/HopWorld" rel="noopener noreferrer">GitHub</a>
-        ·
+        · <a href="https://github.com/ZaoHub/HopWorld/blob/main/CHANGELOG.md">更新日志</a> ·
         <a href="https://github.com/ZaoHub/HopWorld/blob/main/README.md" rel="noopener noreferrer">文档</a>
       </div>
     </div>
   </footer>
 
-  <script src="./assets/js/intro.js?v=20261101d" defer></script>
-  <script src="./assets/js/landing.js?v=20261101k" defer></script>
+  <script src="./assets/js/intro.js?v=20261228" defer></script>
+  <script src="./assets/js/landing.js?v=20261228" defer></script>
 </body>
 </html>

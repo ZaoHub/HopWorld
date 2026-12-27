@@ -9,11 +9,14 @@
 /* Begin PBXBuildFile section */
 		00FF6459734E41F829DBFC30 /* CodexTokenHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35F318545E45DC69D0047B7 /* CodexTokenHistory.swift */; };
 		02E49CC8C7A6E37AC7361597 /* ConnectionPatience.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBF78C4CA4BC2044A970BD09 /* ConnectionPatience.swift */; };
+		032F662B9F8F1832F1C42503 /* LocationRouteEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAED7CD784AFD0BF709438E0 /* LocationRouteEvidence.swift */; };
+		05946CD4E3C17382C12212CC /* ApplicationNodeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9CE7396ED0FF1752C047CB /* ApplicationNodeViews.swift */; };
 		05CE2C098BAFE5FAF239BBF8 /* SubscriptionParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF735798B765C73F1687A98 /* SubscriptionParser.swift */; };
 		0699B617779EE8F74C3C816C /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3431F646F49D75B20C13B116 /* PacketTunnelProvider.swift */; };
+		08863A73C1832C76AD3F5418 /* MacLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DD21F342DA4638A5681D5E0 /* MacLocationTests.swift */; };
 		08B936E312388A393503F761 /* geosite.dat in Resources */ = {isa = PBXBuildFile; fileRef = 111261DB873AEB5AA481BC8D /* geosite.dat */; };
 		0AF1618233E30D77AF67F0BF /* HopWorldTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F0701A62C132842701751264 /* HopWorldTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		0B5882275B0D26E4D1553D5E /* IOSSubscriptionTrafficView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 359562A73BEB7609F37D4FCE /* IOSSubscriptionTrafficView.swift */; };
+		0D4A8B5E433B73298D0412D2 /* ClaudePrivacyController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E49670528210FBEFAC8D30D7 /* ClaudePrivacyController.swift */; };
 		0DD6DBA0DCD98395AA178D13 /* RouterModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A34C90F68F0FDE30D59E346F /* RouterModels.swift */; };
 		0EC525DD88602D14BDDB9AB9 /* ChineseCityLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEFE8CED94DF23661EB4A35 /* ChineseCityLibrary.swift */; };
 		0FAF9F04E27FD7B67052D0F5 /* TrojanParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499D9C3719C212C9947303E /* TrojanParser.swift */; };
@@ -27,54 +30,73 @@
 		15CB7EB40FC83AE6A1DD30F4 /* FinalMaskCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8AF450769D0A9ADB8E8177 /* FinalMaskCodec.swift */; };
 		16F12D8649B0B3B865DA68D5 /* VPNManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31D7DF356C037964B67DD0F /* VPNManager.swift */; };
 		16FE230F9DCD370459BB6D96 /* RouterPolicyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28E31774DB78ED135ED9658 /* RouterPolicyStore.swift */; };
+		17C317D13A5478E9149F2A41 /* PluginProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B83BA5880C4C89F365F12A /* PluginProcess.swift */; };
 		18257D3527FA83199B8B1413 /* ClashYAMLParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C9C5D19125642969A43F36 /* ClashYAMLParser.swift */; };
+		18C0D3588C8FB02D5652EDA7 /* MacLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0790D6C794C7FDDF4CAFA5 /* MacLocation.swift */; };
 		199E7962DFCFA51E43615361 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B40DBB39D40A8F2C4D6C656 /* KeychainStore.swift */; };
 		19FE5DF05DE13D17675AACF0 /* ProxyQualityProbes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBAEAF36D73EF320F82A801 /* ProxyQualityProbes.swift */; };
 		1A58A52C5FEAE2882F3EA967 /* RemoteProtocolParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5167A81065BCAE33B31164C2 /* RemoteProtocolParser.swift */; };
+		1AA024AD352D38E1732E31E5 /* PluginContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9308BBF624E0F1197FB60562 /* PluginContract.swift */; };
 		1B1B3C6E0BD8D53074B53D46 /* TrojanParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499D9C3719C212C9947303E /* TrojanParser.swift */; };
 		1B5DD0897288988BEC4A57F3 /* AppKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C99413DC474EE344DBDABBE0 /* AppKitBridge.swift */; };
 		1B70B7BBEC7FEEE4224F8A54 /* NetworkHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06DBA5201BC389B5047D8EFC /* NetworkHealthView.swift */; };
 		1B9D7543C7A87D61DACFC894 /* TunSupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF6CB360C48C8EF2210D1DF /* TunSupervisor.swift */; };
 		1DA25727AEEEA5CEEB611113 /* XrayStatsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA494A20A63237FDAAA17474 /* XrayStatsClient.swift */; };
 		1E5DFDEF4C273797921078C9 /* RouterModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A34C90F68F0FDE30D59E346F /* RouterModels.swift */; };
+		1EE8749218765F96E1CAFA7A /* PluginContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9308BBF624E0F1197FB60562 /* PluginContract.swift */; };
+		1F20584800B6059FA9815194 /* ExchangeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE380650C51617482408504 /* ExchangeController.swift */; };
 		1F5610D3238F906DCEE3CE88 /* VLESSParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FE1CFC9ADBCEAE5E6E3463B /* VLESSParser.swift */; };
 		26BA14135E1FAFB86DD34C14 /* ApplicationPickerEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C92F64F3CEB1239067B52D9 /* ApplicationPickerEntry.swift */; };
 		273B1374E8D1A23737C140BF /* TestCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45CD8580E08690EAC2BF6A59 /* TestCenterView.swift */; };
 		287443D784756B010A961A84 /* CodexRuntimeHealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9220A7CF81419809461BB4A /* CodexRuntimeHealthReader.swift */; };
+		29BB8994ABF08AD80CC23303 /* PluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C6082B1BA99F3777641E05 /* PluginManager.swift */; };
 		2A3BF4D1A42A88BB0CC6634D /* XrayInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = D045B089FCF2DA97D68ED777 /* XrayInstaller.swift */; };
+		2A8021AA8FEFF482494C7A2E /* ClaudePrivacyRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AD5615D99D76529E648017 /* ClaudePrivacyRule.swift */; };
 		2A9E3014368C3B021D72B707 /* HopWorldApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 296EEE117C03507B2BDE3BFE /* HopWorldApp.swift */; };
 		2AD1A930EBAC23F7442D82D6 /* ClashYAMLParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C9C5D19125642969A43F36 /* ClashYAMLParser.swift */; };
 		2CDC5C8ADCB4B6EC88D69410 /* NodeListFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C1F0C8E6105167F4C93407C /* NodeListFilter.swift */; };
+		2D7311932FC317FDC5EA843F /* SafariLocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C76F53BCB0C8A03AD0193D1D /* SafariLocationSession.swift */; };
 		2DD1368115A963389C3AA8C6 /* TunSessionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95FDDFF2B53604EC7D0FB09 /* TunSessionStatus.swift */; };
 		2EA8B87375DDA8EC3935DF86 /* BatchProbeScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E346E488625044465F4CD248 /* BatchProbeScheduler.swift */; };
 		3189FE88E32D86796354C8D6 /* SubscriptionTraffic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F9FEDCE7073B05FBC281BE7 /* SubscriptionTraffic.swift */; };
 		32DAC871C92B56A91219D2C7 /* RunningApplicationPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2CB09210BC2D4453519BC96 /* RunningApplicationPicker.swift */; };
 		32F50E60C651F51B583573E2 /* FinalMaskCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8AF450769D0A9ADB8E8177 /* FinalMaskCodec.swift */; };
+		33A528ACF538FD560AFE30B4 /* PluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C6082B1BA99F3777641E05 /* PluginManager.swift */; };
 		33A66AF100955C4BCE730279 /* RouterSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F01626E0F8FAED7CAE072B5 /* RouterSettingsView.swift */; };
+		34129325879B8E7E4EA60F10 /* MacLocationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B91E8DC964BD14C8600FE1E4 /* MacLocationController.swift */; };
+		3551AA7CAFA1D1CA27ADE093 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 8B474E5410ED287CA156A236 /* bridge.js */; };
 		35BC52021D476081DBF847EE /* LatencyFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7399457AAA89B9843B6C68D4 /* LatencyFormat.swift */; };
 		35CC04CFDFE7CEF100EFFD3A /* CodexUsageCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFC7FFC7EBC2F6636A091AC /* CodexUsageCard.swift */; };
 		36168704AE61718B45C9A89B /* AppProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF6BC742D50C61D6115AACDE /* AppProbe.swift */; };
+		371ACE222A3A8F8CABFA722C /* SafariLocationExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E54371E9DC6797A83276C5 /* SafariLocationExchange.swift */; };
 		377228214C6FFD64F6FDC9A5 /* RouterModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A34C90F68F0FDE30D59E346F /* RouterModels.swift */; };
 		37F9322EFB237735C4AD2FE0 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16716DDC5CD12C2112D74F12 /* AppState.swift */; };
 		3A67ED7E05C89084470D2E3B /* ApplicationProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ABF264CC271DDB814305E2E /* ApplicationProxy.swift */; };
 		3B3D594DC31DAF21378D83FF /* PersistenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682469F73B2D77FC7726AA61 /* PersistenceStore.swift */; };
 		3B5F89DA9238A8FBFE1AF5D2 /* ConnectionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CB44A6557EEBBB160A14F55 /* ConnectionState.swift */; };
 		3B879A170493C2E8C5EC5107 /* AppProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF6BC742D50C61D6115AACDE /* AppProbe.swift */; };
+		3B948FE4B3DEC8A7265A81AA /* HopWorldSafariLocation.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 21096BCDB08535864539AE93 /* HopWorldSafariLocation.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3BAB3AA1F478DEC5A1663F82 /* PluginBrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B092B5CD6C76B540D481839 /* PluginBrowserSession.swift */; };
 		3BBF4DB445B48D5E39395B96 /* XrayStatsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA494A20A63237FDAAA17474 /* XrayStatsClient.swift */; };
-		3BC186D6569C59CB2B90DA62 /* IOSTrafficRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57822D7F449ECE8BAD648DA5 /* IOSTrafficRecorder.swift */; };
 		3D282ECA41E7D221372187F5 /* DockActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 286B96CEA82E049C1C49C05E /* DockActivation.swift */; };
 		3D63E2276A37EB669CC4E40A /* ShadowsocksParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678EB1903969B16496607F28 /* ShadowsocksParser.swift */; };
 		40816C86578D830518515BBF /* SecureLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 489DAC8800F05166EDE63E34 /* SecureLibraryStore.swift */; };
 		40F63D7333A9ED2D88F2B1CF /* CodexResetNotificationSettingsFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55C05A92596A7CC2D54F902F /* CodexResetNotificationSettingsFields.swift */; };
 		42E6EF7042D0BD9735C1A191 /* VMessParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 647B1355A784B665A5703AE7 /* VMessParser.swift */; };
 		438AA549C229391DA88F2758 /* geosite.dat in Resources */ = {isa = PBXBuildFile; fileRef = 111261DB873AEB5AA481BC8D /* geosite.dat */; };
+		4398447936C5C4C3D445B38D /* WebRTCProtectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAEE4153ADEA939846FAD7F /* WebRTCProtectionTests.swift */; };
 		44468ABBA3386249D002B594 /* ShareLinkComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C18B18CA026CB40EF6DC632A /* ShareLinkComponents.swift */; };
+		4488412092858E480F25DCC9 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = A820CF62935C3EE7DA683B78 /* manifest.json */; };
 		44EFFE2099C268F09644171B /* VLESSParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FE1CFC9ADBCEAE5E6E3463B /* VLESSParser.swift */; };
 		45635D832694D43282ADA8E7 /* SingBoxInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C64D548D7F20E2BD3C91041 /* SingBoxInstaller.swift */; };
 		46A7B46B250E05DF71F3522D /* GeoNamesCityBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E3273F422520DAAD75B7FE /* GeoNamesCityBuilder.swift */; };
 		481B5DAA0145C0DF6C5260A6 /* ApplicationProxyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCDF4B9147773CEB39350468 /* ApplicationProxyTests.swift */; };
+		48ECA939498334B07DB95D72 /* PluginCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B073521125832B3C41E9A8F1 /* PluginCenterView.swift */; };
 		496A780A7E59FF6666EE5971 /* CodexResetNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7824197B42AE08457CB770 /* CodexResetNotification.swift */; };
 		4AD9AFF521F5F8BCFCD5D630 /* XrayProcessManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3F104C17C6D4B7522386BA /* XrayProcessManager.swift */; };
+		4B4738F77CF733B749156725 /* PluginLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DDAA85397C9428EDC30D071 /* PluginLifecycleTests.swift */; };
+		4C16A707EB186FA1039F001C /* ExchangeHostAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86A0CCC6CBF8EA390B16133A /* ExchangeHostAdapter.swift */; };
+		4D9E31CB4761A32EAE65A107 /* WebRTCProxyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2421FFB7EF9C71FE1B925BA /* WebRTCProxyTests.swift */; };
 		4E1538FA2A4ADF397AACA6E0 /* VMessParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 647B1355A784B665A5703AE7 /* VMessParser.swift */; };
 		50046A4AFE3BDFBBCA74349B /* LabUtilitySheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02653AA02157502952F14848 /* LabUtilitySheets.swift */; };
 		5012868B4D7383C4C2EFE670 /* ApplicationHealthFailover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55FE2858DC398E576D790F60 /* ApplicationHealthFailover.swift */; };
@@ -94,29 +116,40 @@
 		56B9023A5A941697B3F6451E /* LabUtilityProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DFC3E7D8C9D1A86E77A128D /* LabUtilityProcess.swift */; };
 		57901FAD6F7BA65427D5FBC5 /* ApplicationProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ABF264CC271DDB814305E2E /* ApplicationProxy.swift */; };
 		57E62FCEC61ACA7F00D9F7A2 /* IOSSubscriptionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADC8FD648137982044BD057F /* IOSSubscriptionClient.swift */; };
+		59DA52B852E4ADD078B4050B /* LocationEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83390FF7B1E1AAA2B348B8A7 /* LocationEnvironment.swift */; };
 		5A68BCC9DBC374128B229E15 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED643F6F0B445612B035B277 /* DashboardView.swift */; };
 		5AE595D996B7D99F50AC373B /* ApplicationPickerEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C92F64F3CEB1239067B52D9 /* ApplicationPickerEntry.swift */; };
 		5B5F217FEFC3F082B021B6CD /* ChineseCityCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE53D7AED9E1458CC5D621EF /* ChineseCityCatalog.swift */; };
 		5BD842A549199D633A0CEDEB /* LatencyFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7399457AAA89B9843B6C68D4 /* LatencyFormat.swift */; };
+		5C985ADF38336FBFAA5C4A5C /* ApplicationNodeRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DED7F35FABB34176E7F18AC /* ApplicationNodeRoutes.swift */; };
 		5D5307D94C50AE3487CA2FBE /* RemoteProtocolParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5167A81065BCAE33B31164C2 /* RemoteProtocolParser.swift */; };
 		5D8662B72ED95A80E6D413AC /* XrayInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = D045B089FCF2DA97D68ED777 /* XrayInstaller.swift */; };
+		5E71EFFAD9BB2EC168915C19 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = EAC774A4BD516118BCB0106A /* background.js */; };
 		5FC40636E5B794415400AEB6 /* HopWorldAppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F9D4BF509121299A3B4F91D /* HopWorldAppGroup.swift */; };
 		5FCE3B586C2F9A8ADED6D2DA /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D455E0ED4E1329DF934FA9BC /* ProcessRunner.swift */; };
 		605AD92303A0DCE0DC7D9FB9 /* LocalNetworkSpeedTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C8D504EB27ADA956E70169 /* LocalNetworkSpeedTest.swift */; };
+		62041E9FD46101111223EB49 /* WebRTCHealthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2563924C384BC90908A614E /* WebRTCHealthTests.swift */; };
 		633E7A43DDE2121C4EE149A6 /* ApplicationPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16B82F349D9EA5B6A6C52D74 /* ApplicationPickerTests.swift */; };
 		63714BBEE8A60217A0E0DA3E /* XrayConfigBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD5A83E9E5269C362641C4D /* XrayConfigBuilder.swift */; };
 		645F5729BDE012CFF65D53AB /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B40DBB39D40A8F2C4D6C656 /* KeychainStore.swift */; };
 		6516368B70F44B0A049DE288 /* CodexInterfaceHealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C61295EEFB830EFF760A26 /* CodexInterfaceHealthReader.swift */; };
 		66A16C56B0FE722C21A7358E /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D455E0ED4E1329DF934FA9BC /* ProcessRunner.swift */; };
 		69AE619BC9F02D29A21D3AFC /* CodexConnectionQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCEF0CDD017C7C87406CDB9 /* CodexConnectionQuality.swift */; };
+		6A073616D9A2A780377D8148 /* LocationConsistencySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1357710423C7BE1A43E5846D /* LocationConsistencySheet.swift */; };
 		6A950D5AAA83663937D766E1 /* LibrarySnapshotMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4862D4F35F48C322FFE003D /* LibrarySnapshotMigration.swift */; };
 		6B0BB94635BAB7ABAF7C5BB6 /* LabUtilityProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DFC3E7D8C9D1A86E77A128D /* LabUtilityProcess.swift */; };
+		6BC869802BBD217CA16281D8 /* WebRTCHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68645725B6F3BA507420CC1 /* WebRTCHealthView.swift */; };
 		6BDAE2F10CD705994C2793BF /* geoip.dat in Resources */ = {isa = PBXBuildFile; fileRef = C590A3D39F4C58AD25F4581B /* geoip.dat */; };
 		6C6DA6E6E57EE68DB761A23C /* ApplicationProxyModePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9A2AA2211CC80CC9A83C56 /* ApplicationProxyModePolicyTests.swift */; };
 		6CA63ACB7E9044C903BBD8F7 /* CountryResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B548F4A640ADA7AB3A2483 /* CountryResolver.swift */; };
+		6CB2090C4187804DA14FB3B1 /* location.js in Resources */ = {isa = PBXBuildFile; fileRef = 8B86236C899D56C03A087FA0 /* location.js */; };
+		6DD1AAB25384236FFDEE239F /* PluginService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 377A25D1CAC7A01BCA3CA35C /* PluginService.swift */; };
+		6DD73FB781394C5BAD50FD5B /* HopWorld-WebRTC in Resources */ = {isa = PBXBuildFile; fileRef = 753ACB89EE3B7CBC2D69962D /* HopWorld-WebRTC */; };
 		6FD4C8279507739A1E990E35 /* SubscriptionParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF735798B765C73F1687A98 /* SubscriptionParser.swift */; };
 		7065C51156E7ECE79D6E2244 /* CaptureStatusPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13260E1EEAEE12B1BCC5B15E /* CaptureStatusPresentation.swift */; };
 		709F39EB8ABA8DBAB6B8BE66 /* SubscriptionDateTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74248713B0F01461EBDF59E8 /* SubscriptionDateTemplate.swift */; };
+		717B4945138CD05BFC530D3D /* ExchangeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE380650C51617482408504 /* ExchangeController.swift */; };
+		71E09F245022B3584FA5C7F6 /* LocationPluginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C059E40B89E3751A3D6731D /* LocationPluginView.swift */; };
 		72215E452793EF87E39253B3 /* ApplicationHealthFailoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2981A65AAB3C1643968B3383 /* ApplicationHealthFailoverTests.swift */; };
 		72D48436914A331252FEBDE6 /* SubscriptionTrafficView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62E821CD334F7579D2C7293A /* SubscriptionTrafficView.swift */; };
 		73229819C5B07E0DB91E7890 /* RouterSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F01626E0F8FAED7CAE072B5 /* RouterSettingsView.swift */; };
@@ -124,13 +157,18 @@
 		74A477B3734AA551D319AD2E /* CodexInterfaceHealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C61295EEFB830EFF760A26 /* CodexInterfaceHealthReader.swift */; };
 		74F24976EB1EA277D9F2DEAC /* LocalNetworkSpeedTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C8D504EB27ADA956E70169 /* LocalNetworkSpeedTest.swift */; };
 		76B0748616E4B83F37835521 /* ClashCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C77F0CD72907009FBE42AFB /* ClashCompatibilityTests.swift */; };
+		77284D7426F06F816F6CE6EC /* LocationEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83390FF7B1E1AAA2B348B8A7 /* LocationEnvironment.swift */; };
 		7A7B23142DCB18610345DFEA /* NodeTestManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917EE14A478A8B460AC2F3DF /* NodeTestManager.swift */; };
 		7A7DF00C71102512C35AC58D /* NetworkHealthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B20C4B2DA4877F87BE8B497 /* NetworkHealthTests.swift */; };
 		7B2A28E8A4B521ACF67139F1 /* ConnectionReliabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 308EA78A9DC3291C73E4686C /* ConnectionReliabilityTests.swift */; };
 		7E876C3225DE77FCFA04C7D4 /* RouterPolicyStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140E50F4E70617655B04D16D /* RouterPolicyStoreTests.swift */; };
 		82661645D75C54ACC90EB10A /* RouterIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CA5C08A0477A41FF7410EF /* RouterIntegration.swift */; };
+		82B987F99DD0F08194139E8C /* ApplicationLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C5D62FB3D6B758C0BB1629 /* ApplicationLauncher.swift */; };
 		82FC16102EA2C9CCD1D77CA0 /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5039B7EF276A34D2FCC607A8 /* SubscriptionManager.swift */; };
+		85CFF95787B9C7D569DC95F7 /* WebRTCProtection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08679A335E04462E2873571 /* WebRTCProtection.swift */; };
 		862E66715CEED32B6F88DDC5 /* CaptureStatusPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB411C36F9ED20443476593 /* CaptureStatusPresentationTests.swift */; };
+		86423AEE23392976D400964F /* SafariLocationExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E54371E9DC6797A83276C5 /* SafariLocationExchange.swift */; };
+		867095D005C8FCCF33E60FFC /* MacLocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C47A98034A2A5DCDFCB251E /* MacLocationService.swift */; };
 		867F10E3494F159816BC224B /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901858C9631469C17FB39733 /* AboutView.swift */; };
 		8714306F712936156D721D0F /* ClashYAMLParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C9C5D19125642969A43F36 /* ClashYAMLParser.swift */; };
 		8761822809E8D63BAA740050 /* NetworkRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B400823B53D74EF008238A /* NetworkRecoveryTests.swift */; };
@@ -143,9 +181,11 @@
 		8E52947426550812A9137A2A /* VMessParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 647B1355A784B665A5703AE7 /* VMessParser.swift */; };
 		8F57CC9694657C3B1DCB0273 /* GitHubFileDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AE04DBE3EAA3C33A2D3E27 /* GitHubFileDownloader.swift */; };
 		9009E73B60581BD99EC1BAF6 /* MacCompileShims.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F7DE202236A865B22D69FEF /* MacCompileShims.swift */; };
+		90705470ED6CE4F81BCDB970 /* WebRTCProtectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF72DE30D862796954CA730 /* WebRTCProtectionView.swift */; };
 		90ADDCDB8212C5FD3C5807D7 /* AppReleaseChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FDA554984004C708A0CB51 /* AppReleaseChecker.swift */; };
 		91CC6293BABECE720234DFE5 /* CodexConnectionQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFFA51DF56F2E8A3C57CB04 /* CodexConnectionQualityTests.swift */; };
 		92C70936D0729589DB48F763 /* IOSLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5BD43462B44C291D44618F0 /* IOSLibrary.swift */; };
+		9325B7F7074B02AC9CB766A5 /* ExchangeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D16CFEAB4485A3FD98829E0 /* ExchangeEngine.swift */; };
 		934B808B475C24DA52B5D8E6 /* NetworkHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79F6CE1A1C28A12918156EF9 /* NetworkHealth.swift */; };
 		956CEDEC3C6AFCA333F4F999 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C731E0FC258D39A115125A41 /* main.swift */; };
 		96DD232C9A34C19D5DFFD4B6 /* XrayProcessManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3F104C17C6D4B7522386BA /* XrayProcessManager.swift */; };
@@ -158,27 +198,41 @@
 		9D3A2EC75737E41306994B01 /* geoip.dat in Resources */ = {isa = PBXBuildFile; fileRef = C590A3D39F4C58AD25F4581B /* geoip.dat */; };
 		9DB4BE040F63E56506293AC0 /* ComponentUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892F3C56EF580E2804EA444A /* ComponentUpdates.swift */; };
 		9DD69BACECBF71079A56E542 /* ApplicationProxyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9046E3E510CE5FA5F66160CC /* ApplicationProxyConfig.swift */; };
+		9EE9A6AD1287138ADBFDE705 /* MacLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0790D6C794C7FDDF4CAFA5 /* MacLocation.swift */; };
 		9FFE0A8977BD0E132847B3A7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2A1E4F14098EE01D8C613411 /* Assets.xcassets */; };
+		A0C1D8D4443F59E109534EF6 /* WebRTCRouteCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 482886D8A3785C8B052F0A12 /* WebRTCRouteCheck.swift */; };
+		A147C036DB07DF6805E2E11D /* ApplicationLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB5596CB0B11C2098FD9227 /* ApplicationLaunch.swift */; };
 		A15604A0DD079733BADFB8CF /* BatchTestingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB2CE6F2D599AC0F3C82441 /* BatchTestingTests.swift */; };
 		A1B9F81AFD2BC6C93D8D5B47 /* ConnectionOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AFFFB7B9315D641EF28FB8 /* ConnectionOperations.swift */; };
+		A1DF42471B04CD05110132ED /* LocationRouteEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAED7CD784AFD0BF709438E0 /* LocationRouteEvidence.swift */; };
+		A2241085953E8C63BB27919F /* LocationConsistencyCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = F89D1566A1FF37C04C6C22DB /* LocationConsistencyCheck.swift */; };
 		A23EDFBB4A11452F07667587 /* CursorUsageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CD6B11A5929ED76F6781CD /* CursorUsageMonitor.swift */; };
 		A241BCA9581F62501C468318 /* TunSessionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95FDDFF2B53604EC7D0FB09 /* TunSessionStatus.swift */; };
+		A2513C99C04FBB2592CA6088 /* ApplicationLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C5D62FB3D6B758C0BB1629 /* ApplicationLauncher.swift */; };
 		A4AFEB562761A328C92AD06E /* RemoteProtocolParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5167A81065BCAE33B31164C2 /* RemoteProtocolParser.swift */; };
 		A55E55318C5D22F1CE17D208 /* ConnectionOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AFFFB7B9315D641EF28FB8 /* ConnectionOperations.swift */; };
 		A5919A534899FA9998515DF6 /* CryptoUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4ADD57F38DC298B5B6B54E /* CryptoUtil.swift */; };
 		A5A41BF9E200D4D3059FA99F /* ClaudeUsageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B573F6A375BC74DFC5C03EE /* ClaudeUsageMonitor.swift */; };
 		A604FD1F28997AEAE74B27A6 /* RouterPolicyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28E31774DB78ED135ED9658 /* RouterPolicyStore.swift */; };
+		A617930880ED11491F780C24 /* PluginBrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B092B5CD6C76B540D481839 /* PluginBrowserSession.swift */; };
 		A7CBD72860ED9414665A1C65 /* ChineseCityLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEFE8CED94DF23661EB4A35 /* ChineseCityLibrary.swift */; };
 		A8069C1CFABA80706DEC96ED /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 132134F0263380402983DF86 /* NetworkExtension.framework */; };
 		A84212CC4F398812C0A4C4AE /* CodexRuntimeHealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9220A7CF81419809461BB4A /* CodexRuntimeHealthReader.swift */; };
+		A8BCA1C73F66969090BE51A8 /* MacLocationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B91E8DC964BD14C8600FE1E4 /* MacLocationController.swift */; };
+		A8DBF203D1490C39EBD51C2D /* MacLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0790D6C794C7FDDF4CAFA5 /* MacLocation.swift */; };
 		A97EACF54DB209A46FB8EB0B /* GeoNamesCityBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E3273F422520DAAD75B7FE /* GeoNamesCityBuilder.swift */; };
+		A9A92BE429F9E7C5E48FD0C1 /* MacLocationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD2A3EE5E68B4AD06CBC892A /* MacLocationView.swift */; };
 		A9D9498EBBFEAA2A8A1FEBCE /* RouterIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CA5C08A0477A41FF7410EF /* RouterIntegration.swift */; };
 		AA098C3A4FE0D3F55FB07ADE /* PersistenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682469F73B2D77FC7726AA61 /* PersistenceStore.swift */; };
+		AAA17EF7A00803F23DCF7AA4 /* ApplicationNodeRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DED7F35FABB34176E7F18AC /* ApplicationNodeRoutes.swift */; };
+		AAB5DF0CC721EDE4AD904F48 /* WebRTCProtection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08679A335E04462E2873571 /* WebRTCProtection.swift */; };
 		AAC7B66D2DB7D854EA7BE219 /* TunSupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF6CB360C48C8EF2210D1DF /* TunSupervisor.swift */; };
 		AB9EC63BE0F3D12C38FA90EB /* GitHubFileDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AE04DBE3EAA3C33A2D3E27 /* GitHubFileDownloader.swift */; };
 		AC4E36945CA1458CDD4B20FA /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C272A85486753048B9A61D7A /* HomeView.swift */; };
 		AC7CC8649F6E295E4F67E76E /* ApplicationProxyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B04EA81E44BC5B8C941520 /* ApplicationProxyManager.swift */; };
+		ACC59DE47620DB0BB5AFEAFE /* ApplicationLaunchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36D2EF70F52E6AB87C0EF83 /* ApplicationLaunchSheet.swift */; };
 		AF41EB3378D226318B74E3AF /* UnavailablePlaceholder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A8CB8263CA6F5E6E329A8E /* UnavailablePlaceholder.swift */; };
+		B142DA9F8936D76B554062AD /* WebRTCRouteHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA92D032654B542A1B158577 /* WebRTCRouteHealthView.swift */; };
 		B16678B765EEA9618C3ABC07 /* SubscriptionFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C16542CF4883378AB139AD /* SubscriptionFetcher.swift */; };
 		B246B098E82F88DFE6905944 /* SubscriptionMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83524BB199E775DECC452103 /* SubscriptionMerger.swift */; };
 		B2D2B0AD7B9D0BEF57387212 /* HopWorldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 790895F8C430310455EE69B3 /* HopWorldTests.swift */; };
@@ -191,13 +245,18 @@
 		B711F3900434B18BFDF2AB4C /* CodexConnectionQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCEF0CDD017C7C87406CDB9 /* CodexConnectionQuality.swift */; };
 		B722976FB81C9EFE753D37FA /* ComponentUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E788412613107EAD30BB0414 /* ComponentUpdateTests.swift */; };
 		B72A1641A28889F0379893FC /* ApplicationProxyModePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F0E021FB9208497E69A816 /* ApplicationProxyModePolicy.swift */; };
+		B7359D030A96E3772F8C936B /* LocationRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E187326D4799DD5EBF204DA /* LocationRouteTests.swift */; };
 		B927CE72FA63BA962116332A /* RouterContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBC9C142DFBE172DE338F45 /* RouterContractTests.swift */; };
 		BA3A938A29E4877DA5245B08 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 132134F0263380402983DF86 /* NetworkExtension.framework */; };
 		BB8808ACEDF1639124A06FFC /* CryptoUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4ADD57F38DC298B5B6B54E /* CryptoUtil.swift */; };
 		BDB93BDE0346B7644E67C129 /* SubscriptionTraffic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F9FEDCE7073B05FBC281BE7 /* SubscriptionTraffic.swift */; };
+		C03B4C45111D96A3C92D9E5A /* PluginService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 377A25D1CAC7A01BCA3CA35C /* PluginService.swift */; };
 		C0A35D1B06103D5FCD47F0C6 /* SubscriptionMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83524BB199E775DECC452103 /* SubscriptionMerger.swift */; };
 		C25451A6E76BA0956B1B70CA /* LibrarySafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B5004D5923ED8F60ECEC1B2 /* LibrarySafetyTests.swift */; };
+		C313668D09E1D9284082D470 /* ExchangeClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D1B6DCC341A2A60AFC3B16 /* ExchangeClientTests.swift */; };
+		C32692766AB822C29E491371 /* PluginRelease.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF273204F4FF8C760E5E50C /* PluginRelease.swift */; };
 		C33A6A7215436B764DC4F7F8 /* NodeTesters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C6AFC76B9A5CF2A077CBE5C /* NodeTesters.swift */; };
+		C406E6F7C2F466C18B9448E9 /* ExchangePluginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEE364102E7063130127F0F5 /* ExchangePluginView.swift */; };
 		C40B879C19C5606588E016A9 /* NetworkRecoveryCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9877D158C27F6AA69A06E4B2 /* NetworkRecoveryCoordinator.swift */; };
 		C45F93DBFA9134B755B8CFCD /* DockActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D07107C7748BABE052C1CD0F /* DockActivationTests.swift */; };
 		C5A501B6C53B49F893BE1F87 /* XrayStatsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA494A20A63237FDAAA17474 /* XrayStatsClient.swift */; };
@@ -212,11 +271,13 @@
 		CB48E053B8B991B3B7655EC3 /* IMessageSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882241696DE3A13818C870E2 /* IMessageSender.swift */; };
 		CB6717AAE4248F6DD2735228 /* ShadowsocksParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678EB1903969B16496607F28 /* ShadowsocksParser.swift */; };
 		CED18CF6F02AC41251AA6947 /* RemoteProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D299FC4810F6E37F2A25043B /* RemoteProtocolTests.swift */; };
+		CEFAFD61EF21431B8F812B59 /* SafariLocationHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E83F124E586593E5F2F37811 /* SafariLocationHandler.swift */; };
 		D108FB82ACC04A044CF5A8A7 /* CodexInterfaceHealthReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B369B31C5DEC052110282E /* CodexInterfaceHealthReaderTests.swift */; };
 		D165F9B77063A4588FA0A8F2 /* TunSessionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95FDDFF2B53604EC7D0FB09 /* TunSessionStatus.swift */; };
 		D204DFDF04A3C154065381EE /* LatencyFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7399457AAA89B9843B6C68D4 /* LatencyFormat.swift */; };
 		D246BE7922E89A4F3F70F158 /* ProxyQualityProbes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBAEAF36D73EF320F82A801 /* ProxyQualityProbes.swift */; };
 		D247B65275058CA02750AB33 /* IOSTunnelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5119DBF55AF2A45EEEFD151 /* IOSTunnelController.swift */; };
+		D27FC850506227F12128BC87 /* WebRTCHealthProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5367025F7B4F32DCAF2D002 /* WebRTCHealthProbe.swift */; };
 		D543278F409A08577E0D6764 /* LocalTestPorts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F3C6CB7120F354AE803C2F2 /* LocalTestPorts.swift */; };
 		D60DC8047DA00043E3707DCF /* ProxyNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E620C454D1A17464525607B /* ProxyNode.swift */; };
 		D627E27AF89FA23AFBA2E58F /* BatchProbeScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E346E488625044465F4CD248 /* BatchProbeScheduler.swift */; };
@@ -225,6 +286,8 @@
 		D82199B258DF34FA3A1A0DFC /* ShareLinkExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55493D271A74A0FC5916BC7A /* ShareLinkExporter.swift */; };
 		D882BA4495669F824CA0D47F /* ConnectionPatienceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33E8DFFF84E3990C45BD66A /* ConnectionPatienceTests.swift */; };
 		D8D9B93E7DE92CCBD98B0EB9 /* ProxyNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E620C454D1A17464525607B /* ProxyNode.swift */; };
+		D8F78A5675C0D2BECF674A4B /* LocationConsistencyCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = F89D1566A1FF37C04C6C22DB /* LocationConsistencyCheck.swift */; };
+		D95836AD244183FA7AA7BCA2 /* WebRTCHealthProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5367025F7B4F32DCAF2D002 /* WebRTCHealthProbe.swift */; };
 		D97138F11DF1A704656DB1EF /* DefaultRouting.json in Resources */ = {isa = PBXBuildFile; fileRef = CC2AD75C0D585EDFAF93C20A /* DefaultRouting.json */; };
 		D98C50BC3E9C8C7CCB55540A /* CodexResetHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C3754E6A4A8D4E9106B6120 /* CodexResetHistory.swift */; };
 		DA23E21291339D8125B3862F /* NodeTestManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917EE14A478A8B460AC2F3DF /* NodeTestManager.swift */; };
@@ -235,8 +298,10 @@
 		DCDBECA8AB2C96280E36CC27 /* QRCodeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA901141E52CE2A374DD1C96 /* QRCodeGenerator.swift */; };
 		DDA2C06E1FF6A82B51985CD3 /* CodexHealthMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABA31DF70357EEF0C24C4C81 /* CodexHealthMonitor.swift */; };
 		E0CC59638628C0EEA9B91A10 /* HopWorldIOSTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 472C31D9F4CBA5D48A9B5743 /* HopWorldIOSTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E1301E9B887A90CDD6F3C531 /* MacLocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C47A98034A2A5DCDFCB251E /* MacLocationService.swift */; };
 		E1CA20213B94F9FB11C4293D /* CodexHealthMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABA31DF70357EEF0C24C4C81 /* CodexHealthMonitor.swift */; };
 		E1E5686752B305BAB0A47E8B /* TrojanParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499D9C3719C212C9947303E /* TrojanParser.swift */; };
+		E20F1091632054E07EC6B306 /* PluginProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B83BA5880C4C89F365F12A /* PluginProcess.swift */; };
 		E26AE58DDF4B3847F29617E9 /* FinalMaskCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8AF450769D0A9ADB8E8177 /* FinalMaskCodec.swift */; };
 		E29677D0D378FF93DADBC790 /* ApplicationProxyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B04EA81E44BC5B8C941520 /* ApplicationProxyManager.swift */; };
 		E33E38B051FB129CFD278C3C /* CodexResetNotificationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38696DB361115C5D199712C9 /* CodexResetNotificationController.swift */; };
@@ -244,25 +309,32 @@
 		E3E314E288CD6CBCE51D6BD4 /* CountryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64EC2B8BE4873CBBBB00B01D /* CountryListView.swift */; };
 		E3E6FAED86464D512CC99C7D /* LocalTestPorts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F3C6CB7120F354AE803C2F2 /* LocalTestPorts.swift */; };
 		E69ABFA7956B05C9AE393B59 /* HopWorldIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6A3640C3913B99BECC16AC /* HopWorldIOSApp.swift */; };
+		E6EA3681CBB9EF48E3A1AA0A /* ExchangePluginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEE364102E7063130127F0F5 /* ExchangePluginView.swift */; };
 		E6F9D1471C4333CF4A674F70 /* ApplicationProxyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9046E3E510CE5FA5F66160CC /* ApplicationProxyConfig.swift */; };
 		E762DAD0604829471B03305F /* SecureLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 489DAC8800F05166EDE63E34 /* SecureLibraryStore.swift */; };
 		E895C66B1ADAB2FA35B3959C /* RouterPolicyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28E31774DB78ED135ED9658 /* RouterPolicyStore.swift */; };
 		E90395974FDFAAEE0C9BFCC7 /* RouterIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CA5C08A0477A41FF7410EF /* RouterIntegration.swift */; };
+		E933DE15F7F979766F3E8FC1 /* PluginRelease.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF273204F4FF8C760E5E50C /* PluginRelease.swift */; };
 		E972198942BDAE3BEF904C51 /* SubscriptionTraffic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F9FEDCE7073B05FBC281BE7 /* SubscriptionTraffic.swift */; };
 		EAEB163BE8799234325E563B /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFBBDFAE14FF20AF8D10B27D /* PacketTunnelProvider.swift */; };
 		EB6D68BC51712069CDA7BFE5 /* CodexTokenStatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0445672094F216C81048AAB /* CodexTokenStatisticsView.swift */; };
 		EBF4CD33BA7B9CCA3DC7127F /* GeoNames-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 139E0C14D7377164083FAB5E /* GeoNames-LICENSE.txt */; };
+		EC02A3FA697C66BAA580E1D0 /* WebRTCRouteCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 482886D8A3785C8B052F0A12 /* WebRTCRouteCheck.swift */; };
 		ED6E3FF4330D5F7AE1A5195B /* DockActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 286B96CEA82E049C1C49C05E /* DockActivation.swift */; };
+		EE57B88AAF76C5BFADD4FBBA /* ExchangeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D16CFEAB4485A3FD98829E0 /* ExchangeEngine.swift */; };
 		F14F36733E5CE1CDEDE51366 /* AppReleaseChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FDA554984004C708A0CB51 /* AppReleaseChecker.swift */; };
 		F17A79C8E7D1A9B0D25D75E1 /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5039B7EF276A34D2FCC607A8 /* SubscriptionManager.swift */; };
 		F1DB0ED5A7ACA2B93D87F163 /* ShareLinkExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55493D271A74A0FC5916BC7A /* ShareLinkExporter.swift */; };
 		F20831F5498A6989E123C20F /* NetworkRecoveryCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9877D158C27F6AA69A06E4B2 /* NetworkRecoveryCoordinator.swift */; };
 		F2A248475AFFD3AFE2DD1B71 /* ConnectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9018CB91489BE65AB1FDAFD8 /* ConnectionLifecycleTests.swift */; };
 		F3F040E626F3A243A4E98010 /* ProxyNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E620C454D1A17464525607B /* ProxyNode.swift */; };
+		F472391E4E51AB167938BF45 /* LocationHostBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 791A3D625D6449048A352C8B /* LocationHostBridge.swift */; };
+		F499B75EB1D1857BB482CF1B /* ClaudePrivacyRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AD5615D99D76529E648017 /* ClaudePrivacyRule.swift */; };
 		F6D8A826C821992BE4EFBCB3 /* IOSLatencyProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF770AE045C0E28A9D781774 /* IOSLatencyProbe.swift */; };
 		F830355A12964CBE4E2E0097 /* RouterAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 055EB392179FEC348AC83319 /* RouterAPIClient.swift */; };
 		F89318A76EC9F1B9E0EC2AEC /* ChineseCityCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE53D7AED9E1458CC5D621EF /* ChineseCityCatalog.swift */; };
 		FA75DC8B8DEFFEF98CDF2749 /* SubscriptionDateTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74248713B0F01461EBDF59E8 /* SubscriptionDateTemplate.swift */; };
+		FD2BBEB8F3A49E873077CD90 /* ClaudePrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A200860D9786C3A8D5F0B3 /* ClaudePrivacyTests.swift */; };
 		FD47877224C0CA7B471FD59F /* ShadowsocksParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678EB1903969B16496607F28 /* ShadowsocksParser.swift */; };
 		FEA04A2C997C609C594EF63E /* TestProgressFloatingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEB747FF77286FADA580D1E6 /* TestProgressFloatingBar.swift */; };
 /* End PBXBuildFile section */
@@ -274,6 +346,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 88CD0C7947CDF2D013C45531;
 			remoteInfo = HopWorldTunnel;
+		};
+		419897F1FA40FFD7A011F4DE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 34F68E6EE595FFE8E8C3D8F6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6112249676DA1B38A2595B44;
+			remoteInfo = HopWorldSafariLocation;
 		};
 		4C3DC7C624789353B38AB245 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -309,6 +388,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				3B948FE4B3DEC8A7265A81AA /* HopWorldSafariLocation.appex in Embed Foundation Extensions */,
 				0AF1618233E30D77AF67F0BF /* HopWorldTunnel.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -318,6 +398,7 @@
 
 /* Begin PBXFileReference section */
 		02653AA02157502952F14848 /* LabUtilitySheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabUtilitySheets.swift; sourceTree = "<group>"; };
+		03D1B6DCC341A2A60AFC3B16 /* ExchangeClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeClientTests.swift; sourceTree = "<group>"; };
 		055EB392179FEC348AC83319 /* RouterAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterAPIClient.swift; sourceTree = "<group>"; };
 		06DBA5201BC389B5047D8EFC /* NetworkHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkHealthView.swift; sourceTree = "<group>"; };
 		07FDA554984004C708A0CB51 /* AppReleaseChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppReleaseChecker.swift; sourceTree = "<group>"; };
@@ -331,17 +412,20 @@
 		111261DB873AEB5AA481BC8D /* geosite.dat */ = {isa = PBXFileReference; path = geosite.dat; sourceTree = "<group>"; };
 		132134F0263380402983DF86 /* NetworkExtension.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NetworkExtension.framework; path = System/Library/Frameworks/NetworkExtension.framework; sourceTree = SDKROOT; };
 		13260E1EEAEE12B1BCC5B15E /* CaptureStatusPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStatusPresentation.swift; sourceTree = "<group>"; };
+		1357710423C7BE1A43E5846D /* LocationConsistencySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationConsistencySheet.swift; sourceTree = "<group>"; };
 		139E0C14D7377164083FAB5E /* GeoNames-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "GeoNames-LICENSE.txt"; sourceTree = "<group>"; };
 		140E50F4E70617655B04D16D /* RouterPolicyStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterPolicyStoreTests.swift; sourceTree = "<group>"; };
 		15CA5C08A0477A41FF7410EF /* RouterIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterIntegration.swift; sourceTree = "<group>"; };
 		16716DDC5CD12C2112D74F12 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		16B82F349D9EA5B6A6C52D74 /* ApplicationPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationPickerTests.swift; sourceTree = "<group>"; };
+		19B83BA5880C4C89F365F12A /* PluginProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginProcess.swift; sourceTree = "<group>"; };
 		1AB2CE6F2D599AC0F3C82441 /* BatchTestingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchTestingTests.swift; sourceTree = "<group>"; };
 		1B0120C8B03E267B25E2420F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1B573F6A375BC74DFC5C03EE /* ClaudeUsageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeUsageMonitor.swift; sourceTree = "<group>"; };
 		1C77F0CD72907009FBE42AFB /* ClashCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClashCompatibilityTests.swift; sourceTree = "<group>"; };
 		1E19D07C094AEE2D8D0B9A74 /* IOSSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSettings.swift; sourceTree = "<group>"; };
 		20B548F4A640ADA7AB3A2483 /* CountryResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryResolver.swift; sourceTree = "<group>"; };
+		21096BCDB08535864539AE93 /* HopWorldSafariLocation.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HopWorldSafariLocation.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		286B96CEA82E049C1C49C05E /* DockActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockActivation.swift; sourceTree = "<group>"; };
 		296EEE117C03507B2BDE3BFE /* HopWorldApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopWorldApp.swift; sourceTree = "<group>"; };
 		2981A65AAB3C1643968B3383 /* ApplicationHealthFailoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationHealthFailoverTests.swift; sourceTree = "<group>"; };
@@ -351,19 +435,24 @@
 		2F9D4BF509121299A3B4F91D /* HopWorldAppGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopWorldAppGroup.swift; sourceTree = "<group>"; };
 		308EA78A9DC3291C73E4686C /* ConnectionReliabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionReliabilityTests.swift; sourceTree = "<group>"; };
 		3431F646F49D75B20C13B116 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
-		359562A73BEB7609F37D4FCE /* IOSSubscriptionTrafficView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSubscriptionTrafficView.swift; sourceTree = "<group>"; };
+		377A25D1CAC7A01BCA3CA35C /* PluginService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginService.swift; sourceTree = "<group>"; };
 		38696DB361115C5D199712C9 /* CodexResetNotificationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetNotificationController.swift; sourceTree = "<group>"; };
 		38E3273F422520DAAD75B7FE /* GeoNamesCityBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoNamesCityBuilder.swift; sourceTree = "<group>"; };
 		3C7824197B42AE08457CB770 /* CodexResetNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetNotification.swift; sourceTree = "<group>"; };
+		3CB8F665F99781CE02E245FD /* HopWorld.safari.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorld.safari.entitlements; sourceTree = "<group>"; };
+		3CF273204F4FF8C760E5E50C /* PluginRelease.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRelease.swift; sourceTree = "<group>"; };
 		3CF735798B765C73F1687A98 /* SubscriptionParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionParser.swift; sourceTree = "<group>"; };
 		3F7DE202236A865B22D69FEF /* MacCompileShims.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCompileShims.swift; sourceTree = "<group>"; };
 		426821E695C506CF883C93F2 /* HopWorldTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HopWorldTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		45CD8580E08690EAC2BF6A59 /* TestCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestCenterView.swift; sourceTree = "<group>"; };
 		4711A1E0D65E987ABFD90736 /* IOSSingBoxConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSingBoxConfig.swift; sourceTree = "<group>"; };
 		472C31D9F4CBA5D48A9B5743 /* HopWorldIOSTunnel.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HopWorldIOSTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		482886D8A3785C8B052F0A12 /* WebRTCRouteCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCRouteCheck.swift; sourceTree = "<group>"; };
 		489DAC8800F05166EDE63E34 /* SecureLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureLibraryStore.swift; sourceTree = "<group>"; };
 		4CB44A6557EEBBB160A14F55 /* ConnectionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionState.swift; sourceTree = "<group>"; };
+		4CE380650C51617482408504 /* ExchangeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeController.swift; sourceTree = "<group>"; };
 		4CFC7FFC7EBC2F6636A091AC /* CodexUsageCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexUsageCard.swift; sourceTree = "<group>"; };
+		4DDAA85397C9428EDC30D071 /* PluginLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginLifecycleTests.swift; sourceTree = "<group>"; };
 		4DFC3E7D8C9D1A86E77A128D /* LabUtilityProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabUtilityProcess.swift; sourceTree = "<group>"; };
 		4E4ADD57F38DC298B5B6B54E /* CryptoUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoUtil.swift; sourceTree = "<group>"; };
 		4F3C6CB7120F354AE803C2F2 /* LocalTestPorts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTestPorts.swift; sourceTree = "<group>"; };
@@ -372,9 +461,9 @@
 		5167A81065BCAE33B31164C2 /* RemoteProtocolParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteProtocolParser.swift; sourceTree = "<group>"; };
 		54CB11FF4464CC93362C1CC2 /* ConnectionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionManager.swift; sourceTree = "<group>"; };
 		55493D271A74A0FC5916BC7A /* ShareLinkExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLinkExporter.swift; sourceTree = "<group>"; };
+		55A200860D9786C3A8D5F0B3 /* ClaudePrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePrivacyTests.swift; sourceTree = "<group>"; };
 		55C05A92596A7CC2D54F902F /* CodexResetNotificationSettingsFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetNotificationSettingsFields.swift; sourceTree = "<group>"; };
 		55FE2858DC398E576D790F60 /* ApplicationHealthFailover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationHealthFailover.swift; sourceTree = "<group>"; };
-		57822D7F449ECE8BAD648DA5 /* IOSTrafficRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSTrafficRecorder.swift; sourceTree = "<group>"; };
 		58C8D504EB27ADA956E70169 /* LocalNetworkSpeedTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNetworkSpeedTest.swift; sourceTree = "<group>"; };
 		5953F56083A63810E4A97582 /* SystemProxyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemProxyManager.swift; sourceTree = "<group>"; };
 		5B2AA85B521A5A683B3C02F2 /* SubscriptionRefreshPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionRefreshPromptTests.swift; sourceTree = "<group>"; };
@@ -382,6 +471,7 @@
 		5C6AFC76B9A5CF2A077CBE5C /* NodeTesters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeTesters.swift; sourceTree = "<group>"; };
 		5C7AE05F8FDF2D155F665502 /* HopWorld.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorld.entitlements; sourceTree = "<group>"; };
 		5C92F64F3CEB1239067B52D9 /* ApplicationPickerEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationPickerEntry.swift; sourceTree = "<group>"; };
+		5DD21F342DA4638A5681D5E0 /* MacLocationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLocationTests.swift; sourceTree = "<group>"; };
 		60B369B31C5DEC052110282E /* CodexInterfaceHealthReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexInterfaceHealthReaderTests.swift; sourceTree = "<group>"; };
 		6141161F3B33D738F70B9AD3 /* ApplicationProxySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxySection.swift; sourceTree = "<group>"; };
 		62B04EA81E44BC5B8C941520 /* ApplicationProxyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyManager.swift; sourceTree = "<group>"; };
@@ -390,42 +480,68 @@
 		64EC2B8BE4873CBBBB00B01D /* CountryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryListView.swift; sourceTree = "<group>"; };
 		678EB1903969B16496607F28 /* ShadowsocksParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowsocksParser.swift; sourceTree = "<group>"; };
 		682469F73B2D77FC7726AA61 /* PersistenceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceStore.swift; sourceTree = "<group>"; };
+		6A9CE7396ED0FF1752C047CB /* ApplicationNodeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationNodeViews.swift; sourceTree = "<group>"; };
 		6BD23DB655316B2696D0DCC9 /* NodeDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeDetailView.swift; sourceTree = "<group>"; };
+		6D16CFEAB4485A3FD98829E0 /* ExchangeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeEngine.swift; sourceTree = "<group>"; };
 		70AFFFB7B9315D641EF28FB8 /* ConnectionOperations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionOperations.swift; sourceTree = "<group>"; };
 		72F0E021FB9208497E69A816 /* ApplicationProxyModePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyModePolicy.swift; sourceTree = "<group>"; };
 		7399457AAA89B9843B6C68D4 /* LatencyFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatencyFormat.swift; sourceTree = "<group>"; };
 		74248713B0F01461EBDF59E8 /* SubscriptionDateTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionDateTemplate.swift; sourceTree = "<group>"; };
 		7458F93E9AD3107493D91DC8 /* IOSLibboxTunnel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSLibboxTunnel.swift; sourceTree = "<group>"; };
 		7499D9C3719C212C9947303E /* TrojanParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrojanParser.swift; sourceTree = "<group>"; };
+		753ACB89EE3B7CBC2D69962D /* HopWorld-WebRTC */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "HopWorld-WebRTC"; path = "BrowserExtensions/HopWorld-WebRTC"; sourceTree = SOURCE_ROOT; };
 		790895F8C430310455EE69B3 /* HopWorldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopWorldTests.swift; sourceTree = "<group>"; };
+		791A3D625D6449048A352C8B /* LocationHostBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationHostBridge.swift; sourceTree = "<group>"; };
+		79C6082B1BA99F3777641E05 /* PluginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManager.swift; sourceTree = "<group>"; };
 		79F6CE1A1C28A12918156EF9 /* NetworkHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkHealth.swift; sourceTree = "<group>"; };
 		7ABF264CC271DDB814305E2E /* ApplicationProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxy.swift; sourceTree = "<group>"; };
 		7AECD649EB645FD17E3B80C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7B092B5CD6C76B540D481839 /* PluginBrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginBrowserSession.swift; sourceTree = "<group>"; };
 		7BD5A83E9E5269C362641C4D /* XrayConfigBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayConfigBuilder.swift; sourceTree = "<group>"; };
 		7D9A2AA2211CC80CC9A83C56 /* ApplicationProxyModePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyModePolicyTests.swift; sourceTree = "<group>"; };
+		7E187326D4799DD5EBF204DA /* LocationRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationRouteTests.swift; sourceTree = "<group>"; };
+		83390FF7B1E1AAA2B348B8A7 /* LocationEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationEnvironment.swift; sourceTree = "<group>"; };
 		83524BB199E775DECC452103 /* SubscriptionMerger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionMerger.swift; sourceTree = "<group>"; };
+		86A0CCC6CBF8EA390B16133A /* ExchangeHostAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeHostAdapter.swift; sourceTree = "<group>"; };
 		882241696DE3A13818C870E2 /* IMessageSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMessageSender.swift; sourceTree = "<group>"; };
+		88FF50D86EB201236BCC5014 /* HopWorld.privacy.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorld.privacy.entitlements; sourceTree = "<group>"; };
 		892F3C56EF580E2804EA444A /* ComponentUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentUpdates.swift; sourceTree = "<group>"; };
+		8B474E5410ED287CA156A236 /* bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = bridge.js; sourceTree = "<group>"; };
+		8B86236C899D56C03A087FA0 /* location.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = location.js; sourceTree = "<group>"; };
 		8C1F0C8E6105167F4C93407C /* NodeListFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeListFilter.swift; sourceTree = "<group>"; };
+		8C47A98034A2A5DCDFCB251E /* MacLocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLocationService.swift; sourceTree = "<group>"; };
 		8C544D76A374236A23877156 /* ApplicationProxyPrivilegedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyPrivilegedTests.swift; sourceTree = "<group>"; };
+		8DED7F35FABB34176E7F18AC /* ApplicationNodeRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationNodeRoutes.swift; sourceTree = "<group>"; };
 		901858C9631469C17FB39733 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		9018CB91489BE65AB1FDAFD8 /* ConnectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLifecycleTests.swift; sourceTree = "<group>"; };
 		9046E3E510CE5FA5F66160CC /* ApplicationProxyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyConfig.swift; sourceTree = "<group>"; };
 		917EE14A478A8B460AC2F3DF /* NodeTestManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeTestManager.swift; sourceTree = "<group>"; };
+		9308BBF624E0F1197FB60562 /* PluginContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginContract.swift; sourceTree = "<group>"; };
 		94719127D4439C6B0B0213EA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		96CD6B11A5929ED76F6781CD /* CursorUsageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorUsageMonitor.swift; sourceTree = "<group>"; };
 		9877D158C27F6AA69A06E4B2 /* NetworkRecoveryCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkRecoveryCoordinator.swift; sourceTree = "<group>"; };
 		9A98C12BD6D0A7782D14568C /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		9C059E40B89E3751A3D6731D /* LocationPluginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPluginView.swift; sourceTree = "<group>"; };
 		9E620C454D1A17464525607B /* ProxyNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxyNode.swift; sourceTree = "<group>"; };
 		9FE1CFC9ADBCEAE5E6E3463B /* VLESSParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLESSParser.swift; sourceTree = "<group>"; };
 		A34C90F68F0FDE30D59E346F /* RouterModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterModels.swift; sourceTree = "<group>"; };
+		A4AD5615D99D76529E648017 /* ClaudePrivacyRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePrivacyRule.swift; sourceTree = "<group>"; };
 		A52511E9A272D52784C8AA0B /* CodexRuntimeHealthReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRuntimeHealthReaderTests.swift; sourceTree = "<group>"; };
+		A820CF62935C3EE7DA683B78 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		A8B34BBE2998B1B9582774C8 /* StorageCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageCleaner.swift; sourceTree = "<group>"; };
 		AA5B12789C31F471687721DD /* IOSAppGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSAppGroup.swift; sourceTree = "<group>"; };
+		AA92D032654B542A1B158577 /* WebRTCRouteHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCRouteHealthView.swift; sourceTree = "<group>"; };
 		ABA31DF70357EEF0C24C4C81 /* CodexHealthMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexHealthMonitor.swift; sourceTree = "<group>"; };
 		ADC8FD648137982044BD057F /* IOSSubscriptionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSubscriptionClient.swift; sourceTree = "<group>"; };
+		AEE364102E7063130127F0F5 /* ExchangePluginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangePluginView.swift; sourceTree = "<group>"; };
+		AEF72DE30D862796954CA730 /* WebRTCProtectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCProtectionView.swift; sourceTree = "<group>"; };
+		B073521125832B3C41E9A8F1 /* PluginCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCenterView.swift; sourceTree = "<group>"; };
+		B2E54371E9DC6797A83276C5 /* SafariLocationExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariLocationExchange.swift; sourceTree = "<group>"; };
 		B4AE04DBE3EAA3C33A2D3E27 /* GitHubFileDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubFileDownloader.swift; sourceTree = "<group>"; };
+		B4C5D62FB3D6B758C0BB1629 /* ApplicationLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationLauncher.swift; sourceTree = "<group>"; };
+		B91E8DC964BD14C8600FE1E4 /* MacLocationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLocationController.swift; sourceTree = "<group>"; };
 		BFBBDFAE14FF20AF8D10B27D /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		C08679A335E04462E2873571 /* WebRTCProtection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCProtection.swift; sourceTree = "<group>"; };
 		C18B18CA026CB40EF6DC632A /* ShareLinkComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLinkComponents.swift; sourceTree = "<group>"; };
 		C272A85486753048B9A61D7A /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		C2C9B465A956A39CE4DF0F48 /* HopWorldTunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorldTunnel.entitlements; sourceTree = "<group>"; };
@@ -433,6 +549,7 @@
 		C5119DBF55AF2A45EEEFD151 /* IOSTunnelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSTunnelController.swift; sourceTree = "<group>"; };
 		C590A3D39F4C58AD25F4581B /* geoip.dat */ = {isa = PBXFileReference; path = geoip.dat; sourceTree = "<group>"; };
 		C731E0FC258D39A115125A41 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		C76F53BCB0C8A03AD0193D1D /* SafariLocationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariLocationSession.swift; sourceTree = "<group>"; };
 		C7C16542CF4883378AB139AD /* SubscriptionFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionFetcher.swift; sourceTree = "<group>"; };
 		C8ACFBA3C93E4CCD170FAAFD /* WarmCardHover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmCardHover.swift; sourceTree = "<group>"; };
 		C95FDDFF2B53604EC7D0FB09 /* TunSessionStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TunSessionStatus.swift; sourceTree = "<group>"; };
@@ -440,15 +557,19 @@
 		CA901141E52CE2A374DD1C96 /* QRCodeGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeGenerator.swift; sourceTree = "<group>"; };
 		CADC25DD2563D6B5862FBB61 /* HopWorld.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HopWorld.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CBF78C4CA4BC2044A970BD09 /* ConnectionPatience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPatience.swift; sourceTree = "<group>"; };
+		CC0790D6C794C7FDDF4CAFA5 /* MacLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLocation.swift; sourceTree = "<group>"; };
 		CC2AD75C0D585EDFAF93C20A /* DefaultRouting.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = DefaultRouting.json; sourceTree = "<group>"; };
 		CCDF4B9147773CEB39350468 /* ApplicationProxyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationProxyTests.swift; sourceTree = "<group>"; };
+		CD2A3EE5E68B4AD06CBC892A /* MacLocationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLocationView.swift; sourceTree = "<group>"; };
 		CD8AF450769D0A9ADB8E8177 /* FinalMaskCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinalMaskCodec.swift; sourceTree = "<group>"; };
 		CDCEF0CDD017C7C87406CDB9 /* CodexConnectionQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexConnectionQuality.swift; sourceTree = "<group>"; };
+		CDD073E17D05453F3D05CEFD /* SafariSigning.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SafariSigning.xcconfig; sourceTree = "<group>"; };
 		CE53D7AED9E1458CC5D621EF /* ChineseCityCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseCityCatalog.swift; sourceTree = "<group>"; };
 		CE82CA130645C100E28F1F71 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		CF770AE045C0E28A9D781774 /* IOSLatencyProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSLatencyProbe.swift; sourceTree = "<group>"; };
 		D045B089FCF2DA97D68ED777 /* XrayInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayInstaller.swift; sourceTree = "<group>"; };
 		D07107C7748BABE052C1CD0F /* DockActivationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockActivationTests.swift; sourceTree = "<group>"; };
+		D2563924C384BC90908A614E /* WebRTCHealthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCHealthTests.swift; sourceTree = "<group>"; };
 		D299FC4810F6E37F2A25043B /* RemoteProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteProtocolTests.swift; sourceTree = "<group>"; };
 		D31D7DF356C037964B67DD0F /* VPNManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VPNManager.swift; sourceTree = "<group>"; };
 		D3B400823B53D74EF008238A /* NetworkRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkRecoveryTests.swift; sourceTree = "<group>"; };
@@ -457,6 +578,7 @@
 		DA494A20A63237FDAAA17474 /* XrayStatsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayStatsClient.swift; sourceTree = "<group>"; };
 		DAB411C36F9ED20443476593 /* CaptureStatusPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStatusPresentationTests.swift; sourceTree = "<group>"; };
 		DAEFE8CED94DF23661EB4A35 /* ChineseCityLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseCityLibrary.swift; sourceTree = "<group>"; };
+		DBB5596CB0B11C2098FD9227 /* ApplicationLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationLaunch.swift; sourceTree = "<group>"; };
 		DBCCF93495098C44164308DF /* HopWorldTunSupervisor */ = {isa = PBXFileReference; includeInIndex = 0; path = HopWorldTunSupervisor; sourceTree = BUILT_PRODUCTS_DIR; };
 		DCF6CB360C48C8EF2210D1DF /* TunSupervisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TunSupervisor.swift; sourceTree = "<group>"; };
 		DD3F104C17C6D4B7522386BA /* XrayProcessManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayProcessManager.swift; sourceTree = "<group>"; };
@@ -467,18 +589,28 @@
 		E28E31774DB78ED135ED9658 /* RouterPolicyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterPolicyStore.swift; sourceTree = "<group>"; };
 		E346E488625044465F4CD248 /* BatchProbeScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchProbeScheduler.swift; sourceTree = "<group>"; };
 		E35F318545E45DC69D0047B7 /* CodexTokenHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexTokenHistory.swift; sourceTree = "<group>"; };
+		E36D2EF70F52E6AB87C0EF83 /* ApplicationLaunchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationLaunchSheet.swift; sourceTree = "<group>"; };
 		E4862D4F35F48C322FFE003D /* LibrarySnapshotMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySnapshotMigration.swift; sourceTree = "<group>"; };
+		E49670528210FBEFAC8D30D7 /* ClaudePrivacyController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePrivacyController.swift; sourceTree = "<group>"; };
+		E5367025F7B4F32DCAF2D002 /* WebRTCHealthProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCHealthProbe.swift; sourceTree = "<group>"; };
 		E788412613107EAD30BB0414 /* ComponentUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentUpdateTests.swift; sourceTree = "<group>"; };
 		E80506277C2951C67DB853C3 /* HopWorldTunnel.vpn.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorldTunnel.vpn.entitlements; sourceTree = "<group>"; };
+		E83F124E586593E5F2F37811 /* SafariLocationHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariLocationHandler.swift; sourceTree = "<group>"; };
 		E9220A7CF81419809461BB4A /* CodexRuntimeHealthReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRuntimeHealthReader.swift; sourceTree = "<group>"; };
+		EAC774A4BD516118BCB0106A /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = background.js; sourceTree = "<group>"; };
+		EAED7CD784AFD0BF709438E0 /* LocationRouteEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationRouteEvidence.swift; sourceTree = "<group>"; };
+		EBAEE4153ADEA939846FAD7F /* WebRTCProtectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCProtectionTests.swift; sourceTree = "<group>"; };
 		EBBAEAF36D73EF320F82A801 /* ProxyQualityProbes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxyQualityProbes.swift; sourceTree = "<group>"; };
 		ED643F6F0B445612B035B277 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		EEB747FF77286FADA580D1E6 /* TestProgressFloatingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestProgressFloatingBar.swift; sourceTree = "<group>"; };
 		F0701A62C132842701751264 /* HopWorldTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HopWorldTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F0C61295EEFB830EFF760A26 /* CodexInterfaceHealthReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexInterfaceHealthReader.swift; sourceTree = "<group>"; };
+		F2421FFB7EF9C71FE1B925BA /* WebRTCProxyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCProxyTests.swift; sourceTree = "<group>"; };
 		F33E8DFFF84E3990C45BD66A /* ConnectionPatienceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPatienceTests.swift; sourceTree = "<group>"; };
 		F3C9C5D19125642969A43F36 /* ClashYAMLParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClashYAMLParser.swift; sourceTree = "<group>"; };
 		F4AB961685E3320342EBAE35 /* Subscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Subscription.swift; sourceTree = "<group>"; };
+		F68645725B6F3BA507420CC1 /* WebRTCHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCHealthView.swift; sourceTree = "<group>"; };
+		F89D1566A1FF37C04C6C22DB /* LocationConsistencyCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationConsistencyCheck.swift; sourceTree = "<group>"; };
 		FCFFA51DF56F2E8A3C57CB04 /* CodexConnectionQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexConnectionQualityTests.swift; sourceTree = "<group>"; };
 		FD40FCAE3B9A2BBAE5F27918 /* HopWorld.vpn.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HopWorld.vpn.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -503,6 +635,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		011BBF1522D471075CFC4E56 /* BrowserExtensions */ = {
+			isa = PBXGroup;
+			children = (
+				753ACB89EE3B7CBC2D69962D /* HopWorld-WebRTC */,
+			);
+			path = BrowserExtensions;
+			sourceTree = "<group>";
+		};
 		01265225E04FEAF8F5162145 /* System */ = {
 			isa = PBXGroup;
 			children = (
@@ -534,7 +674,9 @@
 			children = (
 				C373A779B2F872B1149CD9BA /* ApplicationProxy */,
 				D5CCC99B2138B66330843200 /* Country */,
+				F172E4BAA85A3708136522E8 /* Exchange */,
 				C690EAEEAC5CB302809D67EB /* Persistence */,
+				655AB195700EB6E202619B0B /* Plugins */,
 				C91C92A936FFF0869463E60C /* Security */,
 				8A23CB35A50227D8C39AC08A /* Subscription */,
 				01265225E04FEAF8F5162145 /* System */,
@@ -563,16 +705,38 @@
 				8C1F0C8E6105167F4C93407C /* NodeListFilter.swift */,
 				9E620C454D1A17464525607B /* ProxyNode.swift */,
 				F4AB961685E3320342EBAE35 /* Subscription.swift */,
+				C08679A335E04462E2873571 /* WebRTCProtection.swift */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		194CB0BD5600CA3953D4CD23 /* Plugins */ = {
+			isa = PBXGroup;
+			children = (
+				1357710423C7BE1A43E5846D /* LocationConsistencySheet.swift */,
+				9C059E40B89E3751A3D6731D /* LocationPluginView.swift */,
+				CD2A3EE5E68B4AD06CBC892A /* MacLocationView.swift */,
+				B073521125832B3C41E9A8F1 /* PluginCenterView.swift */,
+			);
+			path = Plugins;
 			sourceTree = "<group>";
 		};
 		24C9C8AD9A1B8A6D1E54AAC1 /* NetworkHealth */ = {
 			isa = PBXGroup;
 			children = (
 				06DBA5201BC389B5047D8EFC /* NetworkHealthView.swift */,
+				F68645725B6F3BA507420CC1 /* WebRTCHealthView.swift */,
+				AA92D032654B542A1B158577 /* WebRTCRouteHealthView.swift */,
 			);
 			path = NetworkHealth;
+			sourceTree = "<group>";
+		};
+		26C3A7A22D310730327ECA12 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				52D89B99602D09D7B843052E /* HopWorldPluginSDK */,
+			);
+			path = Sources;
 			sourceTree = "<group>";
 		};
 		3314792A731F8F6998752D48 /* Parsers */ = {
@@ -595,6 +759,7 @@
 		37021970D46121A5297BDC28 /* Configs */ = {
 			isa = PBXGroup;
 			children = (
+				CDD073E17D05453F3D05CEFD /* SafariSigning.xcconfig */,
 				9A98C12BD6D0A7782D14568C /* Signing.xcconfig */,
 			);
 			path = Configs;
@@ -615,6 +780,7 @@
 				5C6AFC76B9A5CF2A077CBE5C /* NodeTesters.swift */,
 				917EE14A478A8B460AC2F3DF /* NodeTestManager.swift */,
 				EBBAEAF36D73EF320F82A801 /* ProxyQualityProbes.swift */,
+				E5367025F7B4F32DCAF2D002 /* WebRTCHealthProbe.swift */,
 			);
 			path = Testing;
 			sourceTree = "<group>";
@@ -634,7 +800,6 @@
 			isa = PBXGroup;
 			children = (
 				7458F93E9AD3107493D91DC8 /* IOSLibboxTunnel.swift */,
-				57822D7F449ECE8BAD648DA5 /* IOSTrafficRecorder.swift */,
 				3431F646F49D75B20C13B116 /* PacketTunnelProvider.swift */,
 			);
 			path = Tunnel;
@@ -661,26 +826,56 @@
 			path = Utilities;
 			sourceTree = "<group>";
 		};
+		52D89B99602D09D7B843052E /* HopWorldPluginSDK */ = {
+			isa = PBXGroup;
+			children = (
+				9308BBF624E0F1197FB60562 /* PluginContract.swift */,
+				377A25D1CAC7A01BCA3CA35C /* PluginService.swift */,
+			);
+			path = HopWorldPluginSDK;
+			sourceTree = "<group>";
+		};
 		61E8809621BF04EA18DD3C80 = {
 			isa = PBXGroup;
 			children = (
+				011BBF1522D471075CFC4E56 /* BrowserExtensions */,
 				37021970D46121A5297BDC28 /* Configs */,
 				F1822A3E83CB80EE86DBB95D /* HopWorld */,
 				7A42027C1594AC6902A23C8A /* HopWorldIOS */,
+				FAA47D7161D6196FEEC12D2A /* HopWorldSafariLocation */,
 				706B6003E0BEB0FAF059848F /* HopWorldShared */,
 				73CDF8D61DA271850F518569 /* HopWorldTests */,
 				45E01B062C70AFD0CDF0D0D1 /* HopWorldTunnel */,
 				992D61A76668B23BCA2B7977 /* HopWorldTunSupervisor */,
+				A3E220DDD1E9463F9EE277AE /* Plugins */,
 				028C865CDE6171258FC5CFA9 /* Frameworks */,
 				BFBB4251954D119D23BF8D58 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		655AB195700EB6E202619B0B /* Plugins */ = {
+			isa = PBXGroup;
+			children = (
+				F89D1566A1FF37C04C6C22DB /* LocationConsistencyCheck.swift */,
+				83390FF7B1E1AAA2B348B8A7 /* LocationEnvironment.swift */,
+				EAED7CD784AFD0BF709438E0 /* LocationRouteEvidence.swift */,
+				B91E8DC964BD14C8600FE1E4 /* MacLocationController.swift */,
+				7B092B5CD6C76B540D481839 /* PluginBrowserSession.swift */,
+				79C6082B1BA99F3777641E05 /* PluginManager.swift */,
+				19B83BA5880C4C89F365F12A /* PluginProcess.swift */,
+				3CF273204F4FF8C760E5E50C /* PluginRelease.swift */,
+				C76F53BCB0C8A03AD0193D1D /* SafariLocationSession.swift */,
+			);
+			path = Plugins;
 			sourceTree = "<group>";
 		};
 		706B6003E0BEB0FAF059848F /* HopWorldShared */ = {
 			isa = PBXGroup;
 			children = (
 				2F9D4BF509121299A3B4F91D /* HopWorldAppGroup.swift */,
+				CC0790D6C794C7FDDF4CAFA5 /* MacLocation.swift */,
 				C95FDDFF2B53604EC7D0FB09 /* TunSessionStatus.swift */,
+				C2E01887E7A0E73995937821 /* Exchange */,
 				9C75E3434A3466677E1F622A /* RouterIntegration */,
 			);
 			path = HopWorldShared;
@@ -709,6 +904,7 @@
 				1AB2CE6F2D599AC0F3C82441 /* BatchTestingTests.swift */,
 				DAB411C36F9ED20443476593 /* CaptureStatusPresentationTests.swift */,
 				1C77F0CD72907009FBE42AFB /* ClashCompatibilityTests.swift */,
+				55A200860D9786C3A8D5F0B3 /* ClaudePrivacyTests.swift */,
 				FCFFA51DF56F2E8A3C57CB04 /* CodexConnectionQualityTests.swift */,
 				60B369B31C5DEC052110282E /* CodexInterfaceHealthReaderTests.swift */,
 				A52511E9A272D52784C8AA0B /* CodexRuntimeHealthReaderTests.swift */,
@@ -717,15 +913,22 @@
 				F33E8DFFF84E3990C45BD66A /* ConnectionPatienceTests.swift */,
 				308EA78A9DC3291C73E4686C /* ConnectionReliabilityTests.swift */,
 				D07107C7748BABE052C1CD0F /* DockActivationTests.swift */,
+				03D1B6DCC341A2A60AFC3B16 /* ExchangeClientTests.swift */,
 				790895F8C430310455EE69B3 /* HopWorldTests.swift */,
 				2B5004D5923ED8F60ECEC1B2 /* LibrarySafetyTests.swift */,
+				7E187326D4799DD5EBF204DA /* LocationRouteTests.swift */,
+				5DD21F342DA4638A5681D5E0 /* MacLocationTests.swift */,
 				0B20C4B2DA4877F87BE8B497 /* NetworkHealthTests.swift */,
 				D3B400823B53D74EF008238A /* NetworkRecoveryTests.swift */,
+				4DDAA85397C9428EDC30D071 /* PluginLifecycleTests.swift */,
 				0CD2687CE26A38085049736B /* ProxyQualityProbeTests.swift */,
 				D299FC4810F6E37F2A25043B /* RemoteProtocolTests.swift */,
 				DEBC9C142DFBE172DE338F45 /* RouterContractTests.swift */,
 				140E50F4E70617655B04D16D /* RouterPolicyStoreTests.swift */,
 				5B2AA85B521A5A683B3C02F2 /* SubscriptionRefreshPromptTests.swift */,
+				D2563924C384BC90908A614E /* WebRTCHealthTests.swift */,
+				EBAEE4153ADEA939846FAD7F /* WebRTCProtectionTests.swift */,
+				F2421FFB7EF9C71FE1B925BA /* WebRTCProxyTests.swift */,
 			);
 			path = HopWorldTests;
 			sourceTree = "<group>";
@@ -733,8 +936,11 @@
 		796D6EB16840C1221E8E8BD8 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				DBB5596CB0B11C2098FD9227 /* ApplicationLaunch.swift */,
 				16716DDC5CD12C2112D74F12 /* AppState.swift */,
+				E49670528210FBEFAC8D30D7 /* ClaudePrivacyController.swift */,
 				296EEE117C03507B2BDE3BFE /* HopWorldApp.swift */,
+				791A3D625D6449048A352C8B /* LocationHostBridge.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -796,7 +1002,6 @@
 				1E19D07C094AEE2D8D0B9A74 /* IOSSettings.swift */,
 				4711A1E0D65E987ABFD90736 /* IOSSingBoxConfig.swift */,
 				ADC8FD648137982044BD057F /* IOSSubscriptionClient.swift */,
-				359562A73BEB7609F37D4FCE /* IOSSubscriptionTrafficView.swift */,
 				C5119DBF55AF2A45EEEFD151 /* IOSTunnelController.swift */,
 			);
 			path = App;
@@ -805,6 +1010,7 @@
 		992D61A76668B23BCA2B7977 /* HopWorldTunSupervisor */ = {
 			isa = PBXGroup;
 			children = (
+				8C47A98034A2A5DCDFCB251E /* MacLocationService.swift */,
 				C731E0FC258D39A115125A41 /* main.swift */,
 				DCF6CB360C48C8EF2210D1DF /* TunSupervisor.swift */,
 			);
@@ -821,6 +1027,14 @@
 				0F01626E0F8FAED7CAE072B5 /* RouterSettingsView.swift */,
 			);
 			path = RouterIntegration;
+			sourceTree = "<group>";
+		};
+		A3E220DDD1E9463F9EE277AE /* Plugins */ = {
+			isa = PBXGroup;
+			children = (
+				26C3A7A22D310730327ECA12 /* Sources */,
+			);
+			path = Plugins;
 			sourceTree = "<group>";
 		};
 		BA8E2623D0AFF613211DF7B9 /* Shared */ = {
@@ -846,6 +1060,7 @@
 				CADC25DD2563D6B5862FBB61 /* HopWorld.app */,
 				09CCF0BE1AD11C0D40F76D41 /* HopWorldIOS.app */,
 				472C31D9F4CBA5D48A9B5743 /* HopWorldIOSTunnel.appex */,
+				21096BCDB08535864539AE93 /* HopWorldSafariLocation.appex */,
 				426821E695C506CF883C93F2 /* HopWorldTests.xctest */,
 				F0701A62C132842701751264 /* HopWorldTunnel.appex */,
 				DBCCF93495098C44164308DF /* HopWorldTunSupervisor */,
@@ -864,18 +1079,33 @@
 				7DAED3BAE6BD05FD2F195450 /* Dashboard */,
 				24C9C8AD9A1B8A6D1E54AAC1 /* NetworkHealth */,
 				517387DC28E9D8EB76F46576 /* Nodes */,
+				194CB0BD5600CA3953D4CD23 /* Plugins */,
 				8C6D31A0F70B44647F7BB530 /* Subscriptions */,
 				C9DD5023373003A4941061A8 /* Testing */,
 			);
 			path = Views;
 			sourceTree = "<group>";
 		};
+		C2E01887E7A0E73995937821 /* Exchange */ = {
+			isa = PBXGroup;
+			children = (
+				4CE380650C51617482408504 /* ExchangeController.swift */,
+				6D16CFEAB4485A3FD98829E0 /* ExchangeEngine.swift */,
+				AEE364102E7063130127F0F5 /* ExchangePluginView.swift */,
+			);
+			path = Exchange;
+			sourceTree = "<group>";
+		};
 		C373A779B2F872B1149CD9BA /* ApplicationProxy */ = {
 			isa = PBXGroup;
 			children = (
+				B4C5D62FB3D6B758C0BB1629 /* ApplicationLauncher.swift */,
+				8DED7F35FABB34176E7F18AC /* ApplicationNodeRoutes.swift */,
 				9046E3E510CE5FA5F66160CC /* ApplicationProxyConfig.swift */,
 				62B04EA81E44BC5B8C941520 /* ApplicationProxyManager.swift */,
+				A4AD5615D99D76529E648017 /* ClaudePrivacyRule.swift */,
 				2C64D548D7F20E2BD3C91041 /* SingBoxInstaller.swift */,
+				482886D8A3785C8B052F0A12 /* WebRTCRouteCheck.swift */,
 			);
 			path = ApplicationProxy;
 			sourceTree = "<group>";
@@ -902,6 +1132,8 @@
 		C9DD5023373003A4941061A8 /* Testing */ = {
 			isa = PBXGroup;
 			children = (
+				E36D2EF70F52E6AB87C0EF83 /* ApplicationLaunchSheet.swift */,
+				6A9CE7396ED0FF1752C047CB /* ApplicationNodeViews.swift */,
 				6141161F3B33D738F70B9AD3 /* ApplicationProxySection.swift */,
 				1B573F6A375BC74DFC5C03EE /* ClaudeUsageMonitor.swift */,
 				55C05A92596A7CC2D54F902F /* CodexResetNotificationSettingsFields.swift */,
@@ -912,6 +1144,7 @@
 				C2CB09210BC2D4453519BC96 /* RunningApplicationPicker.swift */,
 				45CD8580E08690EAC2BF6A59 /* TestCenterView.swift */,
 				EEB747FF77286FADA580D1E6 /* TestProgressFloatingBar.swift */,
+				AEF72DE30D862796954CA730 /* WebRTCProtectionView.swift */,
 			);
 			path = Testing;
 			sourceTree = "<group>";
@@ -935,11 +1168,32 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		EEFFD50F66499D8F3C9C2644 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				EAC774A4BD516118BCB0106A /* background.js */,
+				8B474E5410ED287CA156A236 /* bridge.js */,
+				8B86236C899D56C03A087FA0 /* location.js */,
+				A820CF62935C3EE7DA683B78 /* manifest.json */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F172E4BAA85A3708136522E8 /* Exchange */ = {
+			isa = PBXGroup;
+			children = (
+				86A0CCC6CBF8EA390B16133A /* ExchangeHostAdapter.swift */,
+			);
+			path = Exchange;
+			sourceTree = "<group>";
+		};
 		F1822A3E83CB80EE86DBB95D /* HopWorld */ = {
 			isa = PBXGroup;
 			children = (
 				7AECD649EB645FD17E3B80C2 /* Assets.xcassets */,
 				5C7AE05F8FDF2D155F665502 /* HopWorld.entitlements */,
+				88FF50D86EB201236BCC5014 /* HopWorld.privacy.entitlements */,
+				3CB8F665F99781CE02E245FD /* HopWorld.safari.entitlements */,
 				FD40FCAE3B9A2BBAE5F27918 /* HopWorld.vpn.entitlements */,
 				94719127D4439C6B0B0213EA /* Info.plist */,
 				796D6EB16840C1221E8E8BD8 /* App */,
@@ -951,6 +1205,16 @@
 				C02ECC9C311F8DD9A6071C7F /* Views */,
 			);
 			path = HopWorld;
+			sourceTree = "<group>";
+		};
+		FAA47D7161D6196FEEC12D2A /* HopWorldSafariLocation */ = {
+			isa = PBXGroup;
+			children = (
+				B2E54371E9DC6797A83276C5 /* SafariLocationExchange.swift */,
+				E83F124E586593E5F2F37811 /* SafariLocationHandler.swift */,
+				EEFFD50F66499D8F3C9C2644 /* Resources */,
+			);
+			path = HopWorldSafariLocation;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -973,6 +1237,24 @@
 			productName = HopWorldTests;
 			productReference = 426821E695C506CF883C93F2 /* HopWorldTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		6112249676DA1B38A2595B44 /* HopWorldSafariLocation */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 58BDD549760F451C35A55773 /* Build configuration list for PBXNativeTarget "HopWorldSafariLocation" */;
+			buildPhases = (
+				8B247EB6213AEBAE907329A2 /* Sources */,
+				C308A8A6B741870B64D0DCC1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HopWorldSafariLocation;
+			packageProductDependencies = (
+			);
+			productName = HopWorldSafariLocation;
+			productReference = 21096BCDB08535864539AE93 /* HopWorldSafariLocation.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		6FA0454174DF2206B496F64A /* HopWorldIOSTunnel */ = {
 			isa = PBXNativeTarget;
@@ -1021,6 +1303,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				7DBFD8D9A8C3E34D83573961 /* PBXTargetDependency */,
 				588A3D6A25B689CE61E64A44 /* PBXTargetDependency */,
 				650E84B52F34207E956FEEED /* PBXTargetDependency */,
 			);
@@ -1083,6 +1366,10 @@
 						DevelopmentTeam = "$(HOPWORLD_DEVELOPMENT_TEAM)";
 						ProvisioningStyle = "$(HOPWORLD_CODE_SIGN_STYLE)";
 					};
+					6112249676DA1B38A2595B44 = {
+						DevelopmentTeam = "$(HOPWORLD_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = "$(HOPWORLD_CODE_SIGN_STYLE)";
+					};
 					6FA0454174DF2206B496F64A = {
 						DevelopmentTeam = "$(HOPWORLD_DEVELOPMENT_TEAM)";
 						ProvisioningStyle = "$(HOPWORLD_CODE_SIGN_STYLE)";
@@ -1120,6 +1407,7 @@
 			projectRoot = "";
 			targets = (
 				ADAB07073A4A6C53C180EB54 /* HopWorld */,
+				6112249676DA1B38A2595B44 /* HopWorldSafariLocation */,
 				88CD0C7947CDF2D013C45531 /* HopWorldTunnel */,
 				D0ABF98A8E7B961846E25D47 /* HopWorldTunSupervisor */,
 				5C8CE142DE13517A794FD835 /* HopWorldTests */,
@@ -1148,6 +1436,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C308A8A6B741870B64D0DCC1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E71EFFAD9BB2EC168915C19 /* background.js in Resources */,
+				3551AA7CAFA1D1CA27ADE093 /* bridge.js in Resources */,
+				6CB2090C4187804DA14FB3B1 /* location.js in Resources */,
+				4488412092858E480F25DCC9 /* manifest.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EFE6C0E16942F72A12CDAEAF /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1155,6 +1454,7 @@
 				5513D9EB1BAF3214EE61C329 /* Assets.xcassets in Resources */,
 				D97138F11DF1A704656DB1EF /* DefaultRouting.json in Resources */,
 				EBF4CD33BA7B9CCA3DC7127F /* GeoNames-LICENSE.txt in Resources */,
+				6DD73FB781394C5BAD50FD5B /* HopWorld-WebRTC in Resources */,
 				9D3A2EC75737E41306994B01 /* geoip.dat in Resources */,
 				438AA549C229391DA88F2758 /* geosite.dat in Resources */,
 			);
@@ -1171,7 +1471,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/HopWorldTunSupervisor",
+				"$(HOPWORLD_SUPERVISOR_DIR_$(DEPLOYMENT_LOCATION))/HopWorldTunSupervisor",
 			);
 			name = "Embed TUN supervisor";
 			outputFileListPaths = (
@@ -1181,7 +1481,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/bin/mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n/bin/cp \"${BUILT_PRODUCTS_DIR}/HopWorldTunSupervisor\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/HopWorldTunSupervisor\"\n";
+			shellScript = "/bin/mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n/bin/cp \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1192,7 +1492,6 @@
 			files = (
 				C7BE1B4545599F52491150BD /* IOSAppGroup.swift in Sources */,
 				B6FA9A0385DEA4178F1387F4 /* IOSLibboxTunnel.swift in Sources */,
-				3BC186D6569C59CB2B90DA62 /* IOSTrafficRecorder.swift in Sources */,
 				0699B617779EE8F74C3C816C /* PacketTunnelProvider.swift in Sources */,
 				E972198942BDAE3BEF904C51 /* SubscriptionTraffic.swift in Sources */,
 				3BBF4DB445B48D5E39395B96 /* XrayStatsClient.swift in Sources */,
@@ -1217,6 +1516,8 @@
 				F14F36733E5CE1CDEDE51366 /* AppReleaseChecker.swift in Sources */,
 				5012868B4D7383C4C2EFE670 /* ApplicationHealthFailover.swift in Sources */,
 				72215E452793EF87E39253B3 /* ApplicationHealthFailoverTests.swift in Sources */,
+				A2513C99C04FBB2592CA6088 /* ApplicationLauncher.swift in Sources */,
+				AAA17EF7A00803F23DCF7AA4 /* ApplicationNodeRoutes.swift in Sources */,
 				5AE595D996B7D99F50AC373B /* ApplicationPickerEntry.swift in Sources */,
 				633E7A43DDE2121C4EE149A6 /* ApplicationPickerTests.swift in Sources */,
 				57901FAD6F7BA65427D5FBC5 /* ApplicationProxy.swift in Sources */,
@@ -1234,6 +1535,8 @@
 				0EC525DD88602D14BDDB9AB9 /* ChineseCityLibrary.swift in Sources */,
 				76B0748616E4B83F37835521 /* ClashCompatibilityTests.swift in Sources */,
 				18257D3527FA83199B8B1413 /* ClashYAMLParser.swift in Sources */,
+				F499B75EB1D1857BB482CF1B /* ClaudePrivacyRule.swift in Sources */,
+				FD2BBEB8F3A49E873077CD90 /* ClaudePrivacyTests.swift in Sources */,
 				B711F3900434B18BFDF2AB4C /* CodexConnectionQuality.swift in Sources */,
 				91CC6293BABECE720234DFE5 /* CodexConnectionQualityTests.swift in Sources */,
 				E1CA20213B94F9FB11C4293D /* CodexHealthMonitor.swift in Sources */,
@@ -1254,6 +1557,10 @@
 				A5919A534899FA9998515DF6 /* CryptoUtil.swift in Sources */,
 				ED6E3FF4330D5F7AE1A5195B /* DockActivation.swift in Sources */,
 				C45F93DBFA9134B755B8CFCD /* DockActivationTests.swift in Sources */,
+				C313668D09E1D9284082D470 /* ExchangeClientTests.swift in Sources */,
+				1F20584800B6059FA9815194 /* ExchangeController.swift in Sources */,
+				9325B7F7074B02AC9CB766A5 /* ExchangeEngine.swift in Sources */,
+				E6EA3681CBB9EF48E3A1AA0A /* ExchangePluginView.swift in Sources */,
 				32F50E60C651F51B583573E2 /* FinalMaskCodec.swift in Sources */,
 				A97EACF54DB209A46FB8EB0B /* GeoNamesCityBuilder.swift in Sources */,
 				8F57CC9694657C3B1DCB0273 /* GitHubFileDownloader.swift in Sources */,
@@ -1265,6 +1572,14 @@
 				6A950D5AAA83663937D766E1 /* LibrarySnapshotMigration.swift in Sources */,
 				605AD92303A0DCE0DC7D9FB9 /* LocalNetworkSpeedTest.swift in Sources */,
 				D543278F409A08577E0D6764 /* LocalTestPorts.swift in Sources */,
+				D8F78A5675C0D2BECF674A4B /* LocationConsistencyCheck.swift in Sources */,
+				59DA52B852E4ADD078B4050B /* LocationEnvironment.swift in Sources */,
+				032F662B9F8F1832F1C42503 /* LocationRouteEvidence.swift in Sources */,
+				B7359D030A96E3772F8C936B /* LocationRouteTests.swift in Sources */,
+				A8DBF203D1490C39EBD51C2D /* MacLocation.swift in Sources */,
+				A8BCA1C73F66969090BE51A8 /* MacLocationController.swift in Sources */,
+				867095D005C8FCCF33E60FFC /* MacLocationService.swift in Sources */,
+				08863A73C1832C76AD3F5418 /* MacLocationTests.swift in Sources */,
 				975AC84A9201D3B617BD0A5A /* NetworkHealth.swift in Sources */,
 				7A7DF00C71102512C35AC58D /* NetworkHealthTests.swift in Sources */,
 				C40B879C19C5606588E016A9 /* NetworkRecoveryCoordinator.swift in Sources */,
@@ -1273,6 +1588,13 @@
 				7A7B23142DCB18610345DFEA /* NodeTestManager.swift in Sources */,
 				8DA74EA9AFB51A6B9D89DD5A /* NodeTesters.swift in Sources */,
 				3B3D594DC31DAF21378D83FF /* PersistenceStore.swift in Sources */,
+				A617930880ED11491F780C24 /* PluginBrowserSession.swift in Sources */,
+				1EE8749218765F96E1CAFA7A /* PluginContract.swift in Sources */,
+				4B4738F77CF733B749156725 /* PluginLifecycleTests.swift in Sources */,
+				33A528ACF538FD560AFE30B4 /* PluginManager.swift in Sources */,
+				17C317D13A5478E9149F2A41 /* PluginProcess.swift in Sources */,
+				E933DE15F7F979766F3E8FC1 /* PluginRelease.swift in Sources */,
+				C03B4C45111D96A3C92D9E5A /* PluginService.swift in Sources */,
 				5FCE3B586C2F9A8ADED6D2DA /* ProcessRunner.swift in Sources */,
 				D8D9B93E7DE92CCBD98B0EB9 /* ProxyNode.swift in Sources */,
 				55804905049F7292D3A31457 /* ProxyQualityProbeTests.swift in Sources */,
@@ -1304,6 +1626,12 @@
 				1B9D7543C7A87D61DACFC894 /* TunSupervisor.swift in Sources */,
 				1F5610D3238F906DCEE3CE88 /* VLESSParser.swift in Sources */,
 				8E52947426550812A9137A2A /* VMessParser.swift in Sources */,
+				D95836AD244183FA7AA7BCA2 /* WebRTCHealthProbe.swift in Sources */,
+				62041E9FD46101111223EB49 /* WebRTCHealthTests.swift in Sources */,
+				85CFF95787B9C7D569DC95F7 /* WebRTCProtection.swift in Sources */,
+				4398447936C5C4C3D445B38D /* WebRTCProtectionTests.swift in Sources */,
+				4D9E31CB4761A32EAE65A107 /* WebRTCProxyTests.swift in Sources */,
+				A0C1D8D4443F59E109534EF6 /* WebRTCRouteCheck.swift in Sources */,
 				5675AE2143E110D84C05A99E /* XrayConfigBuilder.swift in Sources */,
 				5D8662B72ED95A80E6D413AC /* XrayInstaller.swift in Sources */,
 				4AD9AFF521F5F8BCFCD5D630 /* XrayProcessManager.swift in Sources */,
@@ -1315,10 +1643,21 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				18C0D3588C8FB02D5652EDA7 /* MacLocation.swift in Sources */,
+				E1301E9B887A90CDD6F3C531 /* MacLocationService.swift in Sources */,
 				66A16C56B0FE722C21A7358E /* ProcessRunner.swift in Sources */,
 				DB540213709902C0FF02F6C8 /* TunSessionStatus.swift in Sources */,
 				AAC7B66D2DB7D854EA7BE219 /* TunSupervisor.swift in Sources */,
 				956CEDEC3C6AFCA333F4F999 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8B247EB6213AEBAE907329A2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				371ACE222A3A8F8CABFA722C /* SafariLocationExchange.swift in Sources */,
+				CEFAFD61EF21431B8F812B59 /* SafariLocationHandler.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1332,6 +1671,11 @@
 				90ADDCDB8212C5FD3C5807D7 /* AppReleaseChecker.swift in Sources */,
 				37F9322EFB237735C4AD2FE0 /* AppState.swift in Sources */,
 				9B010B7EDD05EAC7FCF7D652 /* ApplicationHealthFailover.swift in Sources */,
+				A147C036DB07DF6805E2E11D /* ApplicationLaunch.swift in Sources */,
+				ACC59DE47620DB0BB5AFEAFE /* ApplicationLaunchSheet.swift in Sources */,
+				82B987F99DD0F08194139E8C /* ApplicationLauncher.swift in Sources */,
+				5C985ADF38336FBFAA5C4A5C /* ApplicationNodeRoutes.swift in Sources */,
+				05946CD4E3C17382C12212CC /* ApplicationNodeViews.swift in Sources */,
 				26BA14135E1FAFB86DD34C14 /* ApplicationPickerEntry.swift in Sources */,
 				3A67ED7E05C89084470D2E3B /* ApplicationProxy.swift in Sources */,
 				E6F9D1471C4333CF4A674F70 /* ApplicationProxyConfig.swift in Sources */,
@@ -1343,6 +1687,8 @@
 				F89318A76EC9F1B9E0EC2AEC /* ChineseCityCatalog.swift in Sources */,
 				A7CBD72860ED9414665A1C65 /* ChineseCityLibrary.swift in Sources */,
 				8714306F712936156D721D0F /* ClashYAMLParser.swift in Sources */,
+				0D4A8B5E433B73298D0412D2 /* ClaudePrivacyController.swift in Sources */,
+				2A8021AA8FEFF482494C7A2E /* ClaudePrivacyRule.swift in Sources */,
 				A5A41BF9E200D4D3059FA99F /* ClaudeUsageMonitor.swift in Sources */,
 				69AE619BC9F02D29A21D3AFC /* CodexConnectionQuality.swift in Sources */,
 				DDA2C06E1FF6A82B51985CD3 /* CodexHealthMonitor.swift in Sources */,
@@ -1367,6 +1713,10 @@
 				A23EDFBB4A11452F07667587 /* CursorUsageMonitor.swift in Sources */,
 				5A68BCC9DBC374128B229E15 /* DashboardView.swift in Sources */,
 				3D282ECA41E7D221372187F5 /* DockActivation.swift in Sources */,
+				717B4945138CD05BFC530D3D /* ExchangeController.swift in Sources */,
+				EE57B88AAF76C5BFADD4FBBA /* ExchangeEngine.swift in Sources */,
+				4C16A707EB186FA1039F001C /* ExchangeHostAdapter.swift in Sources */,
+				C406E6F7C2F466C18B9448E9 /* ExchangePluginView.swift in Sources */,
 				15CB7EB40FC83AE6A1DD30F4 /* FinalMaskCodec.swift in Sources */,
 				46A7B46B250E05DF71F3522D /* GeoNamesCityBuilder.swift in Sources */,
 				AB9EC63BE0F3D12C38FA90EB /* GitHubFileDownloader.swift in Sources */,
@@ -1380,6 +1730,15 @@
 				8C7A33E4E2F2BC2E4786B06B /* LibrarySnapshotMigration.swift in Sources */,
 				74F24976EB1EA277D9F2DEAC /* LocalNetworkSpeedTest.swift in Sources */,
 				E3E6FAED86464D512CC99C7D /* LocalTestPorts.swift in Sources */,
+				A2241085953E8C63BB27919F /* LocationConsistencyCheck.swift in Sources */,
+				6A073616D9A2A780377D8148 /* LocationConsistencySheet.swift in Sources */,
+				77284D7426F06F816F6CE6EC /* LocationEnvironment.swift in Sources */,
+				F472391E4E51AB167938BF45 /* LocationHostBridge.swift in Sources */,
+				71E09F245022B3584FA5C7F6 /* LocationPluginView.swift in Sources */,
+				A1DF42471B04CD05110132ED /* LocationRouteEvidence.swift in Sources */,
+				9EE9A6AD1287138ADBFDE705 /* MacLocation.swift in Sources */,
+				34129325879B8E7E4EA60F10 /* MacLocationController.swift in Sources */,
+				A9A92BE429F9E7C5E48FD0C1 /* MacLocationView.swift in Sources */,
 				934B808B475C24DA52B5D8E6 /* NetworkHealth.swift in Sources */,
 				1B70B7BBEC7FEEE4224F8A54 /* NetworkHealthView.swift in Sources */,
 				F20831F5498A6989E123C20F /* NetworkRecoveryCoordinator.swift in Sources */,
@@ -1388,6 +1747,13 @@
 				DA23E21291339D8125B3862F /* NodeTestManager.swift in Sources */,
 				C33A6A7215436B764DC4F7F8 /* NodeTesters.swift in Sources */,
 				AA098C3A4FE0D3F55FB07ADE /* PersistenceStore.swift in Sources */,
+				3BAB3AA1F478DEC5A1663F82 /* PluginBrowserSession.swift in Sources */,
+				48ECA939498334B07DB95D72 /* PluginCenterView.swift in Sources */,
+				1AA024AD352D38E1732E31E5 /* PluginContract.swift in Sources */,
+				29BB8994ABF08AD80CC23303 /* PluginManager.swift in Sources */,
+				E20F1091632054E07EC6B306 /* PluginProcess.swift in Sources */,
+				C32692766AB822C29E491371 /* PluginRelease.swift in Sources */,
+				6DD1AAB25384236FFDEE239F /* PluginService.swift in Sources */,
 				5303C6E268A02E1E40609789 /* ProcessRunner.swift in Sources */,
 				D60DC8047DA00043E3707DCF /* ProxyNode.swift in Sources */,
 				19FE5DF05DE13D17675AACF0 /* ProxyQualityProbes.swift in Sources */,
@@ -1399,6 +1765,8 @@
 				E895C66B1ADAB2FA35B3959C /* RouterPolicyStore.swift in Sources */,
 				33A66AF100955C4BCE730279 /* RouterSettingsView.swift in Sources */,
 				32DAC871C92B56A91219D2C7 /* RunningApplicationPicker.swift in Sources */,
+				86423AEE23392976D400964F /* SafariLocationExchange.swift in Sources */,
+				2D7311932FC317FDC5EA843F /* SafariLocationSession.swift in Sources */,
 				E762DAD0604829471B03305F /* SecureLibraryStore.swift in Sources */,
 				CB6717AAE4248F6DD2735228 /* ShadowsocksParser.swift in Sources */,
 				566B7D385B17BA1EB7AB606D /* ShareLinkComponents.swift in Sources */,
@@ -1424,6 +1792,12 @@
 				42E6EF7042D0BD9735C1A191 /* VMessParser.swift in Sources */,
 				16F12D8649B0B3B865DA68D5 /* VPNManager.swift in Sources */,
 				11A1CB6A0A99E8F6B5268F67 /* WarmCardHover.swift in Sources */,
+				D27FC850506227F12128BC87 /* WebRTCHealthProbe.swift in Sources */,
+				6BC869802BBD217CA16281D8 /* WebRTCHealthView.swift in Sources */,
+				AAB5DF0CC721EDE4AD904F48 /* WebRTCProtection.swift in Sources */,
+				90705470ED6CE4F81BCDB970 /* WebRTCProtectionView.swift in Sources */,
+				EC02A3FA697C66BAA580E1D0 /* WebRTCRouteCheck.swift in Sources */,
+				B142DA9F8936D76B554062AD /* WebRTCRouteHealthView.swift in Sources */,
 				63714BBEE8A60217A0E0DA3E /* XrayConfigBuilder.swift in Sources */,
 				2A3BF4D1A42A88BB0CC6634D /* XrayInstaller.swift in Sources */,
 				96DD232C9A34C19D5DFFD4B6 /* XrayProcessManager.swift in Sources */,
@@ -1447,7 +1821,6 @@
 				9B25DE765DB7B9DCD947E458 /* IOSSettings.swift in Sources */,
 				540E384F474AE10E9EA9D450 /* IOSSingBoxConfig.swift in Sources */,
 				57E62FCEC61ACA7F00D9F7A2 /* IOSSubscriptionClient.swift in Sources */,
-				0B5882275B0D26E4D1553D5E /* IOSSubscriptionTrafficView.swift in Sources */,
 				D247B65275058CA02750AB33 /* IOSTunnelController.swift in Sources */,
 				199E7962DFCFA51E43615361 /* KeychainStore.swift in Sources */,
 				D204DFDF04A3C154065381EE /* LatencyFormat.swift in Sources */,
@@ -1491,9 +1864,81 @@
 			target = D0ABF98A8E7B961846E25D47 /* HopWorldTunSupervisor */;
 			targetProxy = 4C3DC7C624789353B38AB245 /* PBXContainerItemProxy */;
 		};
+		7DBFD8D9A8C3E34D83573961 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6112249676DA1B38A2595B44 /* HopWorldSafariLocation */;
+			targetProxy = 419897F1FA40FFD7A011F4DE /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		00514487503A8554E3A1FBD5 /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldSafariLocation/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID).SafariLocation";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = "Debug-KBYA";
+		};
+		0DEE82AF66A9A48F55FB447A /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_IOS_TUNNEL_ENTITLEMENTS)";
+				CURRENT_PROJECT_VERSION = 7;
+				ENABLE_HARDENED_RUNTIME = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldIOS/Tunnel/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				"IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*]" = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.1.0;
+				OTHER_LDFLAGS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_IOS_TUNNEL_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldIOSTunnel;
+				PRODUCT_NAME = HopWorldIOSTunnel;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-PD57";
+		};
+		11BB194A183329FA50BCE901 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldSafariLocation/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID).SafariLocation";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 		1C1B2941E78F281034D6B4BE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1531,6 +1976,46 @@
 			};
 			name = Debug;
 		};
+		2179AF41F581B8593580CAF4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldSafariLocation/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID).SafariLocation";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		2370F991F39D73CCA463E1B0 /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hopworld.tests;
+				PRODUCT_MODULE_NAME = HopWorldTests;
+				PRODUCT_NAME = HopWorldTests;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-KBYA";
+		};
 		247CA6F6B745E8E21BD76549 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1563,11 +2048,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_APP_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HopWorld/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = HopWorld;
 				PRODUCT_NAME = HopWorld;
@@ -1575,6 +2060,50 @@
 				SWIFT_STRICT_CONCURRENCY = minimal;
 			};
 			name = Debug;
+		};
+		2D370C4D0659568F51F5609D /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_IOS_TUNNEL_ENTITLEMENTS)";
+				CURRENT_PROJECT_VERSION = 7;
+				ENABLE_HARDENED_RUNTIME = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldIOS/Tunnel/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				"IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*]" = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.1.0;
+				OTHER_LDFLAGS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_IOS_TUNNEL_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldIOSTunnel;
+				PRODUCT_NAME = HopWorldIOSTunnel;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-KBYA";
+		};
+		2E149EBB603BB3C843FADF8F /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_APP_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorld/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorld;
+				PRODUCT_NAME = HopWorld;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-PD57";
 		};
 		39CDEDB41F217530B04D224A /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1619,17 +2148,36 @@
 			};
 			name = Debug;
 		};
+		4F27C1D86678B14C0F5410F5 /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_TUNNEL_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../../../../Frameworks";
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_TUNNEL_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldTunnel;
+				PRODUCT_NAME = HopWorldTunnel;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-PD57";
+		};
 		51B33431E7304FA64F388A11 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_APP_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HopWorld/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = HopWorld;
 				PRODUCT_NAME = HopWorld;
@@ -1637,6 +2185,98 @@
 				SWIFT_STRICT_CONCURRENCY = minimal;
 			};
 			name = Release;
+		};
+		52CF34921939983ECA33B1DD /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--identifier com.hopworld.tun-supervisor --options runtime";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hopworld.tun-supervisor";
+				PRODUCT_NAME = HopWorldTunSupervisor;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = "Debug-KBYA";
+		};
+		586F5BE5E8327A20B2758A0B /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CDD073E17D05453F3D05CEFD /* SafariSigning.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_REQUIRED = "$(HOPWORLD_CODE_SIGNING_REQUIRED)";
+				CODE_SIGN_IDENTITY = "$(HOPWORLD_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(HOPWORLD_CODE_SIGN_STYLE)";
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "$(HOPWORLD_DEVELOPMENT_TEAM)";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = "Debug-KBYA";
 		};
 		5CAFDED931CC7DE30ED3CF8D /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -1656,6 +2296,25 @@
 				SWIFT_STRICT_CONCURRENCY = minimal;
 			};
 			name = Release;
+		};
+		5EBB930C54ED9FC30019BC03 /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_APP_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorld/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorld;
+				PRODUCT_NAME = HopWorld;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-KBYA";
 		};
 		600667C8FD400ECB3ED3705A /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1824,6 +2483,106 @@
 			};
 			name = Debug;
 		};
+		87815428BE1DF8389F1F473A /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_IOS_APP_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 7;
+				ENABLE_HARDENED_RUNTIME = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldIOS/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				"IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*]" = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.0;
+				OTHER_LDFLAGS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_IOS_APP_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldIOS;
+				PRODUCT_NAME = HopWorldIOS;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-PD57";
+		};
+		A061F6BED3AA0FCCDDCF968A /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CDD073E17D05453F3D05CEFD /* SafariSigning.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_REQUIRED = "$(HOPWORLD_CODE_SIGNING_REQUIRED)";
+				CODE_SIGN_IDENTITY = "$(HOPWORLD_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(HOPWORLD_CODE_SIGN_STYLE)";
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "$(HOPWORLD_DEVELOPMENT_TEAM)";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = "Debug-PD57";
+		};
 		AD414540D80AD5D04C3C5D91 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1849,16 +2608,60 @@
 			};
 			name = Release;
 		};
+		AF6F79C6590E3699FAD90BA9 /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--identifier com.hopworld.tun-supervisor --options runtime";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hopworld.tun-supervisor";
+				PRODUCT_NAME = HopWorldTunSupervisor;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = "Debug-PD57";
+		};
+		B390E3DA8B03749673D9DDF0 /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_IOS_APP_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 7;
+				ENABLE_HARDENED_RUNTIME = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_SEARCH)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldIOS/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				"IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*]" = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.0;
+				OTHER_LDFLAGS = "$(inherited) $(HOPWORLD_IOS_LIBBOX_LDFLAGS)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_IOS_APP_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldIOS;
+				PRODUCT_NAME = HopWorldIOS;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-KBYA";
+		};
 		BA6714090372108E52E43123 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_TUNNEL_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HopWorldTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../../../../Frameworks";
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_TUNNEL_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = HopWorldTunnel;
 				PRODUCT_NAME = HopWorldTunnel;
@@ -1868,16 +2671,75 @@
 			};
 			name = Release;
 		};
+		CB5C8246B2B0AECC88FB5B79 /* Debug-KBYA */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_TUNNEL_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../../../../Frameworks";
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_TUNNEL_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = HopWorldTunnel;
+				PRODUCT_NAME = HopWorldTunnel;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-KBYA";
+		};
+		D91468084F1679B752EC2D27 /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hopworld.tests;
+				PRODUCT_MODULE_NAME = HopWorldTests;
+				PRODUCT_NAME = HopWorldTests;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = "Debug-PD57";
+		};
+		D9708A17BA5955E74F61B8D1 /* Debug-PD57 */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HopWorldSafariLocation/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 3.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_APP_BUNDLE_ID).SafariLocation";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = "Debug-PD57";
+		};
 		DF8786E163A3FE1F8620E4DD /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "$(HOPWORLD_TUNNEL_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HopWorldTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../../../../Frameworks";
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(HOPWORLD_TUNNEL_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = HopWorldTunnel;
 				PRODUCT_NAME = HopWorldTunnel;
@@ -1894,6 +2756,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				DF8786E163A3FE1F8620E4DD /* Debug */,
+				CB5C8246B2B0AECC88FB5B79 /* Debug-KBYA */,
+				4F27C1D86678B14C0F5410F5 /* Debug-PD57 */,
 				BA6714090372108E52E43123 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1903,7 +2767,20 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				209C6184602C47274FDBB03A /* Debug */,
+				2370F991F39D73CCA463E1B0 /* Debug-KBYA */,
+				D91468084F1679B752EC2D27 /* Debug-PD57 */,
 				5CAFDED931CC7DE30ED3CF8D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		58BDD549760F451C35A55773 /* Build configuration list for PBXNativeTarget "HopWorldSafariLocation" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				11BB194A183329FA50BCE901 /* Debug */,
+				00514487503A8554E3A1FBD5 /* Debug-KBYA */,
+				D9708A17BA5955E74F61B8D1 /* Debug-PD57 */,
+				2179AF41F581B8593580CAF4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -1912,6 +2789,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				4CF78403920F230E4FE2B1E7 /* Debug */,
+				2D370C4D0659568F51F5609D /* Debug-KBYA */,
+				0DEE82AF66A9A48F55FB447A /* Debug-PD57 */,
 				AD414540D80AD5D04C3C5D91 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1921,6 +2800,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				80D88267310CD4D2DAEBFF91 /* Debug */,
+				B390E3DA8B03749673D9DDF0 /* Debug-KBYA */,
+				87815428BE1DF8389F1F473A /* Debug-PD57 */,
 				247CA6F6B745E8E21BD76549 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1930,6 +2811,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				600667C8FD400ECB3ED3705A /* Debug */,
+				586F5BE5E8327A20B2758A0B /* Debug-KBYA */,
+				A061F6BED3AA0FCCDDCF968A /* Debug-PD57 */,
 				746B7BF142E162D26EA25F01 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1939,6 +2822,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				262881292AEB005208DCBBB4 /* Debug */,
+				5EBB930C54ED9FC30019BC03 /* Debug-KBYA */,
+				2E149EBB603BB3C843FADF8F /* Debug-PD57 */,
 				51B33431E7304FA64F388A11 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1948,6 +2833,8 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				39CDEDB41F217530B04D224A /* Debug */,
+				52CF34921939983ECA33B1DD /* Debug-KBYA */,
+				AF6F79C6590E3699FAD90BA9 /* Debug-PD57 */,
 				1C1B2941E78F281034D6B4BE /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "跃界 · WebRTC 保护",
+  "version": "1.0.0",
+  "minimum_chrome_version": "96",
+  "description": "限制当前浏览器配置中的 WebRTC 绕过代理使用 UDP。由你手动启用和恢复。",
+  "permissions": ["privacy"],
+  "action": {
+    "default_title": "跃界 · WebRTC 保护",
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; object-src 'none'"
+  }
+}

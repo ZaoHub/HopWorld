@@ -19,7 +19,7 @@ fixture = r'''
 import Foundation
 import Darwin
 
-enum Status { case untested, testing, fast, unavailable; var isUsable: Bool { self == .fast } }
+enum Status { case untested, testing, fast, unavailable, failed; var isUsable: Bool { self == .fast } }
 enum Phase { case idle, running, paused, finished }
 struct ProxyNode {
     let id = UUID()
@@ -27,6 +27,7 @@ struct ProxyNode {
     var enabled = true
     var pendingRemoval = false
     var isFavorite = false
+    var isExchangeLease = false
     var subscriptionID: UUID?
     var sourceName: String?
     var lastTestStatus = Status.fast
@@ -37,6 +38,9 @@ struct ProxyNode {
     var lastAppProbePassedIDs: Set<String>?
     var lastAppProbeOkCount: Int?
     var lastAppProbeLatency: Int?
+    var appProbeLatencies: [String: Int]?
+    var independentProbes: [String: Int]?
+    var appProbeHistory: [String: [Bool]]?
     var lastAvailableAt: Date?
     var unavailableSince: Date?
     var fingerprint = "initial"
@@ -45,7 +49,10 @@ enum NodeFingerprint { static func make(from node: ProxyNode) -> String { node.f
 enum CountryResolver { static func effectiveCode(for node: ProxyNode) -> String { "US" } }
 struct AppSettings {
     var autoAppProbeUsableNodes = true
+    var hasAutomaticApplicationRoutes = false
     var automaticAppProbeTargets = ["app"]
+    var customAppProbeListIsEmpty: Bool { automaticAppProbeTargets.isEmpty }
+    static let emptyCustomAppProbeNote = "empty"
     var appProbeTimeoutSeconds = 1
     var nodeListCategoryRaw = "all"
     func nodeDisplayTitle(_ node: ProxyNode) -> String { node.name }
@@ -59,6 +66,15 @@ enum Category { case test, network }
 struct Connection { struct State { var status = Phase.idle }; var state = State() }
 extension Phase { static var connected: Phase { .finished } }
 struct NodeTestResult { var success = true }
+enum XrayInstaller { static let missingCoreShortGuidance = "missing core" }
+enum TestTargetStatus { case all, available, untested, unavailable, failed }
+enum ProbeLoadBudget {
+    struct Plan { let batchSize = 8 }
+    static func plan(requestedConcurrency: Int) -> Plan { Plan() }
+}
+enum AppProbeExitPolicy { case missing }
+struct SoftwareRouteExit { func fillMissingExit(on node: inout ProxyNode) {} }
+struct ChangeSignal { func send() {} }
 @MainActor final class TestManager {
     var isTesting = false
     var phase = Phase.idle
@@ -68,15 +84,19 @@ struct NodeTestResult { var success = true }
     var stopped = false
     var finishPhase = Phase.finished
     var calls: [UUID] = []
+    var onSubscriptionGroupStarting: ((Set<UUID>) -> Void)?
+    var needsXrayInstall = false
+    var followsScheduledScope = false
     var onStart: (() async -> Void)?
     var failStartup = false
     var beforeProbe: ((ProxyNode) async -> Void)?
     func consumeUserStop() -> Bool { stopped }
-    func startTest(nodes: [ProxyNode], settings: AppSettings, silent: Bool,
+    func startTest(nodes: [ProxyNode], settings: AppSettings, silent: Bool, followsScheduledScope: Bool,
                    updateNode: (UUID, NodeTestResult) -> Void) async -> Bool {
         phase = .running
         isTesting = true
         sessionNodeIDs = Set(nodes.map(\.id))
+        onSubscriptionGroupStarting?(sessionNodeIDs)
         await onStart?()
         for node in nodes { updateNode(node.id, NodeTestResult()) }
         phase = finishPhase
@@ -88,14 +108,34 @@ struct NodeTestResult { var success = true }
         for id in sessionNodeIDs { updateNode(id, NodeTestResult()) }
         phase = finishPhase
     }
+    typealias Summary = AppProbeSummary
+    func measureAppProbes(for nodes: [ProxyNode], timeout: TimeInterval, targets: [String], exitPolicy: AppProbeExitPolicy,
+                          onEach: (UUID, Summary?) -> Void) async -> [UUID: Summary] {
+        var results: [UUID: Summary] = [:]
+        for node in nodes {
+            guard !Task.isCancelled else { break }
+            let summary = await measureAppProbe(for: node, timeout: timeout, targets: targets)
+            results[node.id] = summary
+            onEach(node.id, summary)
+        }
+        return results
+    }
     func measureAppProbe(for node: ProxyNode, timeout: TimeInterval, targets: [String]) async
-        -> (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>)? {
+        -> Summary? {
         calls.append(node.id)
         await beforeProbe?(node)
         if Task.isCancelled || failStartup { return nil }
-        return (1, 5, ["app"])
+        return AppProbeSummary(results: [.init(id: "app", status: .ok, latencyMs: 5)])
     }
 }
+struct AppProbeResult {
+    enum Status { case ok, failed }
+    var id: String
+    var status: Status
+    var latencyMs: Int?
+    var testedAt: Date?
+}
+__SUMMARY__
 __PROGRESS__
 @MainActor final class AppState {
     var settings = AppSettings()
@@ -103,6 +143,13 @@ __PROGRESS__
     var subscriptions: [Subscription] = []
     var connection = Connection()
     var isTerminating = false
+    let objectWillChange = ChangeSignal()
+    func subscription(for id: UUID) -> Subscription? { subscriptions.first { $0.id == id } }
+    func storeNodes(_ updated: [ProxyNode], publish: Bool) { nodes = updated }
+    func applyCurrentScheduledScopeToRunningTest() {}
+    func cleanupAutoUnavailableNodes() {}
+    func requireInternet(userInitiated: Bool) async -> Bool { true }
+    func orderTargetsBySubscription(_ targets: [ProxyNode]) -> [ProxyNode] { targets }
     var statusBanner: String?
     var pendingSilentTestNodeIDs: Set<UUID> = []
     var testSessionIncludesAppProbes = false
@@ -110,6 +157,7 @@ __PROGRESS__
     var pendingAutomaticAppProbeNodeIDs: Set<UUID> = []
     var pendingManualAppProbeNodeIDs: Set<UUID> = []
     var automaticAppProbeTask: Task<Void, Never>?
+    var rankingTask: Task<Void, Never>?
     var autoSelectResultsGeneration = 0
     var sawProgress = false
     var appProbeBatch = AppProbeBatchProgress() {
@@ -135,6 +183,7 @@ __METHODS__
 @MainActor final class ScopedTestHarness {
     let appState: AppState
     let testScope: NodeListFilter.Source
+    var testTargetStatus = TestTargetStatus.all
     init(appState: AppState, scope: NodeListFilter.Source) {
         self.appState = appState
         testScope = scope
@@ -155,6 +204,7 @@ __SCOPED_METHODS__
         await app.drain()
         check(Set(app.testManager.calls) == Set(app.nodes.map(\.id)), "latency completion automatically probes all usable nodes")
         check(app.nodes.allSatisfy { $0.lastAppProbePassedIDs == ["app"] }, "automatic results are persisted per node")
+        check(app.nodes.allSatisfy { $0.appProbeLatencies == ["app": 5] && $0.appProbeHistory == ["app": [true]] }, "per-application results survive the queue")
         check(app.sawProgress && app.appProbeBatch.completed == 2 && !app.appProbeBatch.isRunning, "automatic progress is visible and completes")
         check(app.logger.messages.contains { $0.contains("测试完成") }, "completion reaches unified logs")
 
@@ -212,7 +262,7 @@ __SCOPED_METHODS__
         automaticAll.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .country("JP"), source: .subscription(selectedGroup.id))
         automaticAll.testManager.onStart = {
             let filter = NodeListFilter.decode(automaticAll.settings.nodeListCategoryRaw)
-            check(filter.source == .all && filter.scope == .country("JP"), "background full-library test selects all before probing and preserves the country filter")
+            check(filter.source == .subscription(selectedGroup.id) && filter.scope == .country("JP"), "background full-library test preserves the selected source and country filter")
         }
         await automaticAll.testNodes([selected, untested, other], silent: true)
         await automaticAll.drain()
@@ -222,7 +272,7 @@ __SCOPED_METHODS__
         oneSource.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .unavailable, source: .subscription(selectedGroup.id))
         oneSource.testManager.onStart = {
             let filter = NodeListFilter.decode(oneSource.settings.nodeListCategoryRaw)
-            check(filter.source == .all && filter.scope == .unavailable, "background full active-library test selects all even when every active node has one source")
+            check(filter.source == .subscription(selectedGroup.id) && filter.scope == .unavailable, "background full active-library test preserves the selected source and status")
         }
         await oneSource.testNodes([selected, untested], silent: true)
         await oneSource.drain()
@@ -247,7 +297,7 @@ __SCOPED_METHODS__
         mixedSource.nodes = [selected, other, manualNode]
         mixedSource.settings.nodeListCategoryRaw = originalSelection
         mixedSource.testManager.onStart = {
-            check(NodeListFilter.decode(mixedSource.settings.nodeListCategoryRaw).source == .all, "partial background batch spanning a subscription and manual source selects all before probing")
+            check(mixedSource.settings.nodeListCategoryRaw == originalSelection, "a background batch spanning multiple sources preserves the selected scope")
         }
         await mixedSource.testNodes([selected, manualNode], silent: true)
         await mixedSource.drain()
@@ -267,12 +317,12 @@ __SCOPED_METHODS__
                 await queuedScope.testNodes([other, thirdSource])
                 check(queuedScope.settings.nodeListCategoryRaw == originalSelection, "busy rejected manual request does not change the active run's picker")
             } else {
-                check(filter.source == .all && filter.scope == .available, "drained multi-subscription batch selects all at its actual start and preserves status filtering")
+                check(filter.source == .subscription(selectedGroup.id) && filter.scope == .available, "drained multi-subscription batch preserves the selected source and status")
             }
         }
         await queuedScope.testNodes([selected])
         await queuedScope.drain()
-        check(observedStarts == [.subscription(selectedGroup.id), .all], "queued batch changes source only when the next run starts")
+        check(observedStarts == [.subscription(selectedGroup.id), .subscription(selectedGroup.id)], "both runs preserve the selected subscription")
 
         let paused = AppState()
         paused.settings.autoAppProbeUsableNodes = false
@@ -321,6 +371,24 @@ __SCOPED_METHODS__
         check(manual.testManager.calls.count == 3, "all excludes disabled, removed, and unavailable nodes")
         check(manual.nodes[0].lastAppProbePassedIDs == ["app"], "manual retest refreshes old results")
 
+        let ranking = AppState()
+        ranking.settings.hasAutomaticApplicationRoutes = true
+        var backup = ProxyNode()
+        backup.lastAppProbeDate = Date().addingTimeInterval(-60)
+        backup.lastAppProbePassedIDs = ["app"]
+        backup.appProbeLatencies = ["app": 17]
+        ranking.nodes = [backup]
+        ranking.testManager.onStart = {
+            check(ranking.nodes[0].lastTestStatus.isUsable && ranking.nodes[0].appProbeLatencies?["app"] == 17,
+                  "latency retest keeps a usable independent backup")
+        }
+        ranking.testManager.beforeProbe = { node in
+            check(node.appProbeLatencies?["app"] == 17, "app retest keeps previous verified measurement until commit")
+        }
+        await ranking.testNodes(ranking.nodes, silent: true)
+        await ranking.drain()
+        check(ranking.nodes[0].appProbeLatencies?["app"] == 5, "silent test replaces the retained latency on completion")
+
         let failed = AppState()
         failed.nodes = [ProxyNode()]
         failed.testManager.failStartup = true
@@ -361,12 +429,14 @@ __SCOPED_METHODS__
     }
 }
 '''
+fixture = fixture.replace("__SUMMARY__", declaration(probes, "struct AppProbeSummary", ""))
 fixture = fixture.replace("__PROGRESS__", declaration(probes, "struct AppProbeBatchProgress", ""))
 fixture = fixture.replace("__METHODS__", "\n".join(declaration(app, signature) for signature in [
+    "func nodeSubscriptionEnabled(", "private func applyAppProbeSummaries(",
     "func testNodes(", "private func enqueueAutomaticAppProbes(",
     "private func drainPendingSilentNodeTests()",
     "func usableNodesForAppProbe(", "func testUsableNodeApps(", "func stopAppProbeBatch()",
-    "func ensureAppProbesForUsableNodes(", "private func applyAppProbeSummary(",
+    "func ensureAppProbesForUsableNodes(",
     "private func clearStuckTestingStatuses(", "private func resetNodesForRetest(", "func resumeTesting()",
 ]))
 test_center = (root / "HopWorld/Views/Testing/TestCenterView.swift").read_text()

@@ -16,12 +16,26 @@ enum XrayConfigBuilder {
         routingRules: RoutingRules = RoutingRules(),
         probePort: Int? = nil,
         applicationProxy: (port: Int, password: String)? = nil,
-        qualityProxy: (port: Int, password: String)? = nil
+        qualityProxy: (port: Int, password: String)? = nil,
+        subscriptionTrafficProxy: (port: Int, password: String)? = nil,
+        applicationTrafficUsers: [String] = [],
+        statsPort: Int = apiPort
     ) throws -> [String: Any] {
         var hydrated = node
         KeychainStore.hydrateCredentials(&hydrated)
 
-        let outbound = try buildOutbound(hydrated, tag: "proxy")
+        let nodeTag = subscriptionTrafficProxy == nil ? "proxy" : "proxy-node"
+        let outbound = try buildOutbound(hydrated, tag: nodeTag)
+        var outbounds = [outbound]
+        if let meter = subscriptionTrafficProxy {
+            // Measure payload on the local SOCKS relay for every node protocol.
+            // Probes and DNS bypass the relay but share the same remote tunnel.
+            outbounds.insert([
+                "tag": "proxy", "protocol": "socks",
+                "settings": socksOutboundSettings(host: "127.0.0.1", port: meter.port,
+                    user: XrayStatsClient.subscriptionUser, password: meter.password)
+            ], at: 0)
+        }
         let direct: [String: Any] = [
             "protocol": "freedom",
             "tag": "direct",
@@ -33,11 +47,19 @@ enum XrayConfigBuilder {
             "settings": [:] as [String: Any]
         ]
 
+        outbounds += [direct, blocked]
+
+        var policy = connectionPolicy
+        if subscriptionTrafficProxy != nil || !applicationTrafficUsers.isEmpty, var level = policy["0"] as? [String: Any] {
+            level["statsUserUplink"] = true
+            level["statsUserDownlink"] = true
+            policy["0"] = level
+        }
         var inbounds: [[String: Any]] = [
             [
                 "tag": "api",
                 "listen": "127.0.0.1",
-                "port": apiPort,
+                "port": statsPort,
                 "protocol": "dokodemo-door",
                 "settings": [
                     "address": "127.0.0.1"
@@ -77,10 +99,20 @@ enum XrayConfigBuilder {
             inbounds.append([
                 "tag": "application-in", "listen": "127.0.0.1", "port": applicationProxy.port,
                 "protocol": "socks", "settings": ["udp": true, "auth": "password",
-                    "accounts": [["user": "hopworld", "pass": applicationProxy.password]]]
+                    "accounts": (["hopworld"] + applicationTrafficUsers).map { ["user": $0, "pass": applicationProxy.password] }]
             ])
             var rules = routing["rules"] as? [[String: Any]] ?? []
             rules.insert(["type": "field", "inboundTag": ["application-in"], "outboundTag": "proxy"], at: 0)
+            routing["rules"] = rules
+        }
+        if let meter = subscriptionTrafficProxy {
+            inbounds.append([
+                "tag": "subscription-traffic-in", "listen": "127.0.0.1", "port": meter.port,
+                "protocol": "socks", "settings": ["udp": true, "auth": "password",
+                    "accounts": [["user": XrayStatsClient.subscriptionUser, "pass": meter.password]]]
+            ])
+            var rules = routing["rules"] as? [[String: Any]] ?? []
+            rules.insert(["type": "field", "inboundTag": ["subscription-traffic-in"], "outboundTag": nodeTag], at: 0)
             routing["rules"] = rules
         }
         if let probePort {
@@ -91,7 +123,7 @@ enum XrayConfigBuilder {
             var rules = routing["rules"] as? [[String: Any]] ?? []
             rules.insert([
                 "type": "field", "inboundTag": ["probe-in"],
-                "outboundTag": routingMode == .direct ? "direct" : "proxy"
+                "outboundTag": routingMode == .direct ? "direct" : nodeTag
             ], at: 0)
             routing["rules"] = rules
         }
@@ -103,7 +135,7 @@ enum XrayConfigBuilder {
             ])
             var rules = routing["rules"] as? [[String: Any]] ?? []
             rules.insert(["type": "field", "inboundTag": ["quality-in"],
-                          "outboundTag": routingMode == .direct ? "direct" : "proxy"], at: 0)
+                          "outboundTag": routingMode == .direct ? "direct" : nodeTag], at: 0)
             routing["rules"] = rules
         }
         var dnsServers: [Any] = [
@@ -124,7 +156,7 @@ enum XrayConfigBuilder {
         var dnsRules = routing["rules"] as? [[String: Any]] ?? []
         dnsRules.insert(contentsOf: [
             ["type": "field", "inboundTag": ["dns-direct"], "outboundTag": "direct"],
-            ["type": "field", "inboundTag": ["dns-remote"], "outboundTag": routingMode == .direct ? "direct" : "proxy"]
+            ["type": "field", "inboundTag": ["dns-remote"], "outboundTag": routingMode == .direct ? "direct" : nodeTag]
         ], at: min(1, dnsRules.count))
         routing["rules"] = dnsRules
 
@@ -138,7 +170,7 @@ enum XrayConfigBuilder {
                 "services": ["StatsService"]
             ] as [String: Any],
             "policy": [
-                "levels": connectionPolicy,
+                "levels": policy,
                 "system": [
                     "statsInboundUplink": true,
                     "statsInboundDownlink": true,
@@ -147,7 +179,7 @@ enum XrayConfigBuilder {
                 ] as [String: Any]
             ] as [String: Any],
             "inbounds": inbounds,
-            "outbounds": [outbound, direct, blocked],
+            "outbounds": outbounds,
             "routing": routing,
             // 国内域名优先使用国内 DNS；其它查询保留原有解析服务器。
             "dns": [
@@ -158,8 +190,17 @@ enum XrayConfigBuilder {
         ]
     }
 
-    /// A second core for LAN clients. It has no stats API, so it never takes the main core's port.
-    static func buildLanForward(node: ProxyNode, httpPort: Int, socksPort: Int) throws -> [String: Any] {
+    /// A second core for LAN clients. Its optional stats and probe ports are loopback-only.
+    static func buildLanForward(node: ProxyNode, httpPort: Int, socksPort: Int,
+                                meter: (port: Int, password: String, statsPort: Int, probePort: Int)? = nil) throws -> [String: Any] {
+        if let meter {
+            var config = try build(node: node,
+                ports: LocalPorts(socksHost: "0.0.0.0", socksPort: socksPort, httpHost: "0.0.0.0", httpPort: httpPort),
+                routingMode: .global, probePort: meter.probePort,
+                subscriptionTrafficProxy: (meter.port, meter.password), statsPort: meter.statsPort)
+            config["dns"] = ["servers": [bootstrapDNS(for: [node]), "1.1.1.1", "8.8.8.8"], "queryStrategy": "UseIP"]
+            return config
+        }
         var hydrated = node
         KeychainStore.hydrateCredentials(&hydrated)
         let outbound = try buildOutbound(hydrated, tag: "proxy")
@@ -306,20 +347,28 @@ enum XrayConfigBuilder {
 
     // MARK: - Outbound
 
+    /// Xray 26.12+ only accepts address/port (and user fields) directly in outbound settings.
+    static func socksOutboundSettings(host: String, port: Int, user: String? = nil, password: String? = nil) -> [String: Any] {
+        var settings: [String: Any] = ["address": host, "port": port]
+        if let user, !user.isEmpty {
+            settings["user"] = user
+            settings["pass"] = password ?? ""
+        }
+        return settings
+    }
+
     private static func buildOutbound(_ node: ProxyNode, tag: String) throws -> [String: Any] {
         guard node.transport != .masque || node.protocolType == .masque else {
             throw ParserError.unsupportedOption("masque 传输仅支持 MASQUE 协议")
         }
         if SingBoxConnectionConfig.requiresSingBox(node) {
-            return ["tag": tag, "protocol": "socks", "settings": ["servers": [["address": "127.0.0.1", "port": 1]]],
+            return ["tag": tag, "protocol": "socks", "settings": socksOutboundSettings(host: "127.0.0.1", port: 1),
                     SingBoxConnectionConfig.marker: try SingBoxConnectionConfig.outbound(node)]
         }
         switch node.protocolType {
         case .socks5, .http:
             try RemoteProtocolParser.validate(node)
-            var server: [String: Any] = ["address": node.server, "port": node.port]
-            if let user = node.username { server["users"] = [["user": user, "pass": node.password ?? ""]] }
-            var settings: [String: Any] = ["servers": [server]]
+            var settings = socksOutboundSettings(host: node.server, port: node.port, user: node.username, password: node.password)
             if let headers = node.httpHeaders, node.protocolType == .http { settings["headers"] = headers }
             var stream: [String: Any] = ["network": "tcp", "security": node.security.rawValue, "sockopt": nodeSocketOptions]
             if node.security == .tls {
@@ -392,26 +441,21 @@ enum XrayConfigBuilder {
             throw ParserError.missingField("uuid")
         }
 
-        var user: [String: Any] = [
+        var settings: [String: Any] = [
+            "address": node.server,
+            "port": node.port,
             "id": uuid,
             "encryption": node.encryption ?? "none"
         ]
         if let flow = node.flow, !flow.isEmpty {
-            user["flow"] = flow
+            settings["flow"] = flow
         }
 
-        let stream = streamSettings(for: node)
         return [
             "tag": tag,
             "protocol": "vless",
-            "settings": [
-                "vnext": [[
-                    "address": node.server,
-                    "port": node.port,
-                    "users": [user]
-                ]]
-            ],
-            "streamSettings": stream
+            "settings": settings,
+            "streamSettings": streamSettings(for: node)
         ]
     }
 
@@ -420,22 +464,16 @@ enum XrayConfigBuilder {
             throw ParserError.missingField("uuid")
         }
 
-        let stream = streamSettings(for: node)
         return [
             "tag": tag,
             "protocol": "vmess",
             "settings": [
-                "vnext": [[
-                    "address": node.server,
-                    "port": node.port,
-                    "users": [[
-                        "id": uuid,
-                        "alterId": node.alterId ?? 0,
-                        "security": node.encryption ?? "auto"
-                    ] as [String: Any]]
-                ]]
+                "address": node.server,
+                "port": node.port,
+                "id": uuid,
+                "security": node.encryption ?? "auto"
             ],
-            "streamSettings": stream
+            "streamSettings": streamSettings(for: node)
         ]
     }
 
@@ -452,11 +490,9 @@ enum XrayConfigBuilder {
             "tag": tag,
             "protocol": "trojan",
             "settings": [
-                "servers": [[
-                    "address": node.server,
-                    "port": node.port,
-                    "password": password
-                ] as [String: Any]]
+                "address": node.server,
+                "port": node.port,
+                "password": password
             ],
             "streamSettings": stream
         ]
@@ -471,12 +507,10 @@ enum XrayConfigBuilder {
             "protocol": "shadowsocks",
             "streamSettings": ["sockopt": nodeSocketOptions],
             "settings": [
-                "servers": [[
-                    "address": node.server,
-                    "port": node.port,
-                    "method": method,
-                    "password": password
-                ] as [String: Any]]
+                "address": node.server,
+                "port": node.port,
+                "method": method,
+                "password": password
             ]
         ]
     }
@@ -639,7 +673,33 @@ enum SingBoxConnectionConfig {
             || ([ProxyProtocolType.vless, .vmess, .trojan].contains(node.protocolType) && [.h2, .http].contains(node.transport))
             || (node.protocolType == .vless && node.security == .none && !NodeConfigChecker.isLoopbackOrPrivateHost(node.server))
             || (node.protocolType == .hysteria2 && node.allowInsecure == true && (node.pinnedCertSHA256 ?? "").isEmpty)
+            || (node.protocolType == .hysteria2 && (node.hysteria2Options?.requiresSingBox == true))
             || (node.protocolType == .shadowsocks && legacyShadowsocksMethods.contains((node.method ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()))
+    }
+
+    /// Only live connections get periodic health checks. Keep the hostname as
+    /// the default path so DNS changes and IPv6 still work. Each alternative
+    /// differs only in its dial address, including when SNI defaults to the host.
+    static func liveOutbounds(_ upstream: [String: Any], addresses: [String: [String]]) -> [[String: Any]] {
+        guard let tag = upstream["tag"] as? String, let host = upstream["server"] as? String,
+              let answers = addresses[host], answers.count > 1 else { return [upstream] }
+        var routes = [upstream]
+        var tags = ["\(tag)-dns"]
+        routes[0]["tag"] = tags[0]
+        for (index, address) in answers.prefix(3).enumerated() {
+            var route = upstream
+            let name = "\(tag)-ip-\(index)"
+            route["tag"] = name
+            route["server"] = address
+            tags.append(name)
+            routes.append(route)
+        }
+        let group: [String: Any] = [
+            "type": "urltest", "tag": tag, "outbounds": tags,
+            "url": ExitIPTester.traceURL, "interval": "1m", "tolerance": 200,
+            "interrupt_exist_connections": false
+        ]
+        return [group] + routes
     }
 
     static func outbound(_ node: ProxyNode) throws -> [String: Any] {
@@ -720,6 +780,7 @@ enum SingBoxConnectionConfig {
             var tls: [String: Any] = ["enabled": true, "server_name": node.sni ?? node.server, "insecure": node.allowInsecure ?? false]
             if let alpn = node.alpn { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             outbound["tls"] = tls
+            try node.hysteria2Options?.applyToSingBoxOutbound(&outbound)
         default: throw ParserError.unsupportedScheme(node.protocolType.rawValue)
         }
         return outbound

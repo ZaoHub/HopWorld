@@ -232,6 +232,9 @@ struct NodeExitMetadata: Codable, Hashable, Sendable {
     var latitude: Double?
     var longitude: Double?
     var localizedCity: String?
+    // Old builds backfilled missing countries from the node label at startup.
+    // Missing on decode means the origin of that cached code is uncertain.
+    var countryCodeFromIP: Bool? = true
 
     func retainingKnownDetails(from previous: Self?) -> Self {
         var result = self
@@ -342,6 +345,31 @@ enum ExitMetadataLocalization {
         resolvedCountryCode(value)
     }
 
+    /// Keep each English place name. Chinese cities come from the offline catalog, then a resolved online name.
+    static func exitArea(country: String?, countryCode: String?, region: String?, city: String?,
+                          latitude: Double? = nil, longitude: Double? = nil, localizedCity: String? = nil,
+                          showChinese: Bool = true, catalog: ChineseCityCatalog? = nil) -> String {
+        let countryRaw = trimmed(country ?? countryCode)
+        let regionRaw = trimmed(region)
+        let cityRaw = trimmed(city)
+        var parts: [String] = []
+        if let countryRaw, let text = self.country(countryRaw, countryCode: countryCode, showChinese: showChinese) {
+            parts.append(text)
+        }
+        if let regionRaw, regionRaw != countryRaw, regionRaw != cityRaw {
+            parts.append(regionRaw)
+        }
+        if let cityRaw, cityRaw != countryRaw {
+            let chinese = showChinese
+                ? ((catalog ?? .shared).name(for: cityRaw, countryCode: countryCode, region: region,
+                                              latitude: latitude, longitude: longitude)
+                    ?? ChineseCityCatalog.chineseName(localizedCity))
+                : nil
+            parts.append(annotated(cityRaw, chinese: chinese))
+        }
+        return parts.isEmpty ? "未知" : parts.joined(separator: " · ")
+    }
+
     private static func resolvedCountryCode(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty else { return nil }
@@ -377,6 +405,16 @@ enum ExitMetadataLocalization {
         let pending = showChinese && !original.isEmpty && displayed == original
             && ChineseCityCatalog.chineseName(displayed) == nil
         return "\(displayed)（\(original.isEmpty ? "未知" : original)）" + (pending ? "\n中文名待补充" : "")
+    }
+
+    private static func annotated(_ english: String, chinese: String?) -> String {
+        guard let chinese, !chinese.isEmpty, chinese != english else { return english }
+        return "\(english)（\(chinese)）"
+    }
+
+    private static func trimmed(_ value: String?) -> String? {
+        let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     private static func localized(_ value: String?, names: [String: String]) -> String {
@@ -554,7 +592,7 @@ enum ConnectionCaptureMode: String, Codable, CaseIterable, Sendable {
         case .globalTun:
             return "所有 App 自动进入 TUN 并通过当前节点连接，无需应用白名单；需要管理员授权。"
         case .applications:
-            return "需要管理员授权。选中的应用及应用包内辅助程序走节点，其他应用默认直连；局域网和系统 DNS 保持直连。不需要 Apple 开发者账号。"
+            return "需要管理员授权。选中应用及包内辅助程序走节点，其他应用默认直连。开启虚拟定位跟随后，系统共享 DNS 也走节点。不需要 Apple 开发者账号。"
         }
     }
 }
@@ -872,6 +910,12 @@ struct AppSettings: Codable, Hashable, Sendable {
     /// 系统代理（默认）。系统 VPN（Network Extension）代码保留，设置页暂隐藏（需开发者账号）。
     var connectionCaptureMode: ConnectionCaptureMode = .systemProxy
     var proxyApplications: [ProxyApplication] = []
+    /// A missing entry always follows the main connection.
+    var applicationNodePolicies: [String: ApplicationNodePolicy]?
+    /// Experimental and off by default. Each application's node resolves its names.
+    var isolatesApplicationDNS: Bool?
+    /// Optional so pre-protection settings and portable backups still decode.
+    var webRTCProtection: WebRTCProtection?
     var autoCountryResolve: Bool = true
     var favoritePreference: FavoritePreference = .preferFavorites
     /// Countries excluded from automatic selection. Manual node connections remain allowed.
@@ -984,6 +1028,10 @@ extension AppSettings {
         // A completed failed app probe disqualifies a node, including favorites.
         // Untested nodes remain eligible so automatic probing can evaluate them.
         if node.lastAppProbeDate != nil, !node.hasAppProbeSuccess { return false }
+        return allowsAutoSelectSpeed(node)
+    }
+
+    func allowsAutoSelectSpeed(_ node: ProxyNode) -> Bool {
         let status = node.resolvedTestStatus
         return status.isUsable && status.sortRank <= autoSelectMinimumSpeed.maximumSortRank
     }
@@ -1164,6 +1212,7 @@ extension AppSettings {
         merge(\.installedAppProbes)
         merge(\.appProbeSource)
         merge(\.appProbeOrder)
+        merge(\.appProbeDisabledTargetIDs)
         merge(\.socksHost)
         merge(\.socksPort)
         merge(\.httpHost)

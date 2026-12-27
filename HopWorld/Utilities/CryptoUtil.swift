@@ -20,7 +20,14 @@ enum NodeFingerprint {
         if node.protocolType == .anytls {
             raw += "|insecure=\(node.allowInsecure ?? false)|alpn=\(node.alpn ?? "")|fingerprint=\(node.fingerprint ?? "")"
         }
-        if node.protocolType == .hysteria2 { raw += "|insecure=\(node.allowInsecure ?? false)|alpn=\(node.alpn ?? "")|pin=\(node.pinnedCertSHA256 ?? "")" }
+        if node.protocolType == .hysteria2 {
+            raw += "|insecure=\(node.allowInsecure ?? false)|alpn=\(node.alpn ?? "")|pin=\(node.pinnedCertSHA256 ?? "")"
+            if let options = node.hysteria2Options {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                raw += "|hy2=" + String(decoding: (try? encoder.encode(options)) ?? Data(), as: UTF8.self)
+            }
+        }
         if node.protocolType == .masque {
             let options: [String: Any] = ["username": node.username ?? "", "headers": node.masqueHeaders ?? [:],
                                           "remoteDNS": node.masqueRemoteDNS ?? [], "alpn": node.alpn ?? "h3",
@@ -46,16 +53,16 @@ enum NodeFingerprint {
         return CryptoUtil.sha256Hex(raw)
     }
 
-    /// Stable key within a subscription when credentials or host change but the
-    /// provider keeps the same display name (preserve favorites / notes).
-    static func identityKey(from node: ProxyNode) -> String {
-        let raw = [
-            node.protocolType.rawValue.lowercased(),
-            node.server.lowercased(),
-            "\(node.port)",
-            normalizedName(node.name)
-        ].joined(separator: "|")
-        return CryptoUtil.sha256Hex(raw)
+    /// Same node inside one subscription update. `mergeByName` ignores server and port
+    /// so a provider that keeps the protocol and display name updates one row.
+    static func identityKey(from node: ProxyNode, mergeByName: Bool = false) -> String {
+        var parts = [node.protocolType.rawValue.lowercased()]
+        if !mergeByName {
+            parts.append(node.server.lowercased())
+            parts.append("\(node.port)")
+        }
+        parts.append(normalizedName(node.name))
+        return CryptoUtil.sha256Hex(parts.joined(separator: "|"))
     }
 
     private static func normalizedName(_ name: String) -> String {

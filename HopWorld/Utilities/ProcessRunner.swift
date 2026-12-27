@@ -10,7 +10,7 @@ final class ProcessOutputCapture: @unchecked Sendable {
     private let capacity: Int
     private var tail = Data()
 
-    init(capacity: Int = 64 * 1024) {
+    init(capacity: Int = 64 * 1024, onOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil) {
         self.capacity = max(1, capacity)
         finished.enter()
         DispatchQueue.global(qos: .utility).async { [self] in
@@ -29,6 +29,7 @@ final class ProcessOutputCapture: @unchecked Sendable {
                 }
                 if count < 0 && errno == EINTR { continue }
                 guard count > 0 else { break }
+                onOutput?(bytes.prefix(count))
                 lock.lock()
                 tail.append(contentsOf: bytes.prefix(count))
                 if tail.count > self.capacity { tail = Data(tail.suffix(self.capacity)) }

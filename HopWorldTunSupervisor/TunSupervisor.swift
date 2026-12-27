@@ -102,6 +102,44 @@ struct TunLeaseWatchdog {
     }
 }
 
+/// Observe each new output chunk once. Polling the rolling log tail would count
+/// old events repeatedly and lose events when the log rolls over.
+final class TunProcessObserver: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts = TunProcessCounts()
+    private var prefix: [UInt8] = []
+
+    var snapshot: TunProcessCounts {
+        lock.lock()
+        defer { lock.unlock() }
+        return counts
+    }
+
+    func consume(_ bytes: ArraySlice<UInt8>) {
+        lock.lock()
+        defer { lock.unlock() }
+        var chunk = bytes
+        while !chunk.isEmpty {
+            let end = chunk.firstIndex(of: 10) ?? chunk.endIndex
+            // Only the logger and message prefix are needed. Bound partial lines
+            // even when a child writes an arbitrarily long line without a newline.
+            prefix.append(contentsOf: chunk[..<end].prefix(192 - prefix.count))
+            guard end < chunk.endIndex else { break }
+            chunk = chunk[(end + 1)...]
+            let line = String(decoding: prefix, as: UTF8.self)
+            prefix.removeAll(keepingCapacity: true)
+            guard let marker = line.range(of: "] router: ", options: .literal) else { continue }
+            let message = line[marker.upperBound...]
+            if message.hasPrefix("found process path: /") {
+                counts.identified += 1
+            } else if message.hasPrefix("failed to search process:") ||
+                      message.hasPrefix("found user: ") || message.hasPrefix("found user id: ") {
+                counts.unidentified += 1
+            }
+        }
+    }
+}
+
 final class TunSupervisor {
     private let lock = NSLock()
     private var stopping = false
@@ -159,7 +197,8 @@ final class TunSupervisor {
         // Do not inherit root's proxy or dynamic-loader environment.
         child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/empty"]
         child.currentDirectoryURL = executable.deletingLastPathComponent()
-        let capture = ProcessOutputCapture()
+        let observer = TunProcessObserver()
+        let capture = ProcessOutputCapture { observer.consume($0) }
         child.standardOutput = capture.pipe
         child.standardError = capture.pipe
         do { try child.run() }
@@ -171,11 +210,13 @@ final class TunSupervisor {
         while child.isRunning {
             let now = ProcessInfo.processInfo.systemUptime
             if shouldStop || !watchdog.isAlive(value: lease.read(), now: now) { break }
-            let output = String(decoding: capture.snapshot(), as: UTF8.self)
-            if output.contains("sing-box started") { ready = true }
+            if !ready && String(decoding: capture.snapshot(), as: UTF8.self).contains("sing-box started") {
+                ready = true
+            }
             if !ready && now - started > startupTimeout { failure = "TUN 启动超时"; break }
             if now - lastPublished >= 0.5 {
-                status.publish(.init(state: ready ? "running" : "starting", message: ""))
+                status.publish(.init(state: ready ? "running" : "starting", message: "",
+                                     processCounts: observer.snapshot))
                 lastPublished = now
             }
             Thread.sleep(forTimeInterval: 0.05)

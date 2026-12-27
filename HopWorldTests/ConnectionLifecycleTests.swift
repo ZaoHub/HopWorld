@@ -212,6 +212,74 @@ final class ConnectionLifecycleTests: XCTestCase {
         XCTAssertFalse(intent.reconnectOnNextLaunch)
     }
 
+    func testStartupNeverPublishesAnOldSessionEvenIfLibraryLoadFails() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PersistenceStore(directory: directory)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        for status in [ConnectionStatus.connected, .connecting, .disconnecting, .error, .disconnected] {
+            let old = ConnectionState(status: status, currentNodeID: UUID(), currentCountryCode: "KR",
+                                      latency: 321, lastSuccessfulLatency: 321, exitIP: "192.0.2.1",
+                                      exitCity: "Incheon", downloadMbps: 12, uploadMbps: 4,
+                                      sessionDownloadBytes: 1024, sessionUploadBytes: 512,
+                                      connectedAt: Date(), lastError: "old", autoSelectEnabled: false)
+            try encoder.encode(old).write(to: directory.appendingPathComponent("connection.json"))
+            // This is the value published before bootstrap, without ever invoking automatic connection.
+            let restored = store.loadConnectionState()
+            XCTAssertEqual(restored.status, .disconnected, status.rawValue)
+            XCTAssertNil(restored.currentNodeID)
+            XCTAssertNil(restored.currentCountryCode)
+            XCTAssertNil(restored.exitIP)
+            XCTAssertNil(restored.exitCity)
+            XCTAssertNil(restored.latency)
+            XCTAssertNil(restored.lastSuccessfulLatency)
+            XCTAssertNil(restored.connectedAt)
+            XCTAssertNil(restored.lastError)
+            XCTAssertEqual(restored.sessionDownloadBytes + restored.sessionUploadBytes, 0)
+            XCTAssertEqual(restored.downloadMbps + restored.uploadMbps, 0)
+            XCTAssertFalse(restored.autoSelectEnabled)
+        }
+    }
+
+    func testPersistenceSeparatesLiveConnectionFromNextLaunch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PersistenceStore(directory: directory)
+        let id = UUID()
+        let intent = StartupConnectionIntent(lastConnectedNodeID: id, reconnectOnNextLaunch: true)
+        store.saveStartupConnectionIntent(intent)
+        store.saveConnectionState(ConnectionState(status: .connected, currentNodeID: id,
+                                                  exitIP: "192.0.2.1", connectedAt: Date(), autoSelectEnabled: false))
+        await store.flush()
+        let json = try Data(contentsOf: directory.appendingPathComponent("connection.json"))
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        XCTAssertNotEqual(saved["status"] as? String, "connected")
+        XCTAssertNil(saved["currentNodeID"])
+        XCTAssertNil(saved["exitIP"])
+        let next = PersistenceStore(directory: directory)
+        XCTAssertEqual(next.loadConnectionState().status, .disconnected)
+        XCTAssertFalse(next.loadConnectionState().autoSelectEnabled)
+        XCTAssertEqual(next.loadStartupConnectionIntent(), intent)
+    }
+
+    func testLegacyConnectedNodeMigratesAsHistoryOnly() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PersistenceStore(directory: directory)
+        let id = UUID()
+        let legacy = ConnectionState(status: .connected, currentNodeID: id, autoSelectEnabled: false)
+        try JSONEncoder().encode(legacy).write(to: directory.appendingPathComponent("connection.json"))
+        let initial = store.loadConnectionState()
+        XCTAssertEqual(initial.status, .disconnected)
+        XCTAssertNil(initial.currentNodeID)
+        let history = StartupConnectionIntent(lastConnectedNodeID: id)
+        XCTAssertEqual(store.loadStartupConnectionIntent(), history)
+        store.saveConnectionState(initial)
+        await store.flush()
+        XCTAssertEqual(PersistenceStore(directory: directory).loadStartupConnectionIntent(), history)
+    }
+
     func testLegacyStartupRecoveryLoadsLastNodeInsteadOfResettingIntent() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -28,6 +28,7 @@ actor CodexHealthMonitor {
     private var futureEvents: [CodexHealthEvent] = []
     private(set) var status = "等待 Codex 日志"
     private(set) var applicationObservation = CodexApplicationObservation()
+    private(set) var dotRoom = CodexDotRoomObservation()
     private let inviteCacheDirectory: URL?
     private var inviteCacheFiles: [URL] = []
     private var inviteCacheScannedAt: Date?
@@ -55,6 +56,7 @@ actor CodexHealthMonitor {
         bootstrapSince = since
         runtimeReader?.reset(since: since)
         applicationObservation = CodexApplicationObservation()
+        dotRoom = CodexDotRoomObservation()
         interfaceObservation = CodexInterfaceObservation()
         interfaceSnapshot = CodexInterfaceHealthSnapshot()
         observationNeedsBootstrap = true
@@ -186,8 +188,13 @@ actor CodexHealthMonitor {
                     let line = cursor.partial.prefix(upTo: newline)
                     cursor.partial.removeSubrange(...newline)
                     guard line.count <= 64 * 1024 else { continue }
+                    let text = url.pathExtension == "jsonl" ? nil : String(data: line, encoding: .utf8)
+                    if let text, let sample = CodexDotRoomCheck.sample(from: text),
+                       sample.date >= startedAt, sample.date <= now.addingTimeInterval(5) {
+                        dotRoom.observe(sample)
+                    }
                     let event = url.pathExtension == "jsonl" ? CodexSessionHealthParser.parse(Data(line))
-                        : String(data: line, encoding: .utf8).flatMap(CodexHealthLogParser.parse)
+                        : text.flatMap(CodexHealthLogParser.parse)
                     guard let event,
                           event.date >= startedAt, event.date <= now.addingTimeInterval(5) else { continue }
                     if url.pathExtension == "jsonl" {
@@ -320,6 +327,95 @@ enum CodexSessionHealthParser {
         let kind: CodexHealthEvent.Kind = ["final", "final_answer"].contains(record.payload.phase) ? .responseCompleted : .responseProgress
         // Session activity proves a response arrived, not that it used the current public proxy route.
         return CodexHealthEvent(date: date, kind: kind, scope: "unknown", recoveryOrigin: .businessResponse)
+    }
+}
+
+/// Codex's own `GET /backend-api/messaging/rooms/{id}` for a dot room. Kept apart from statuses 1–4.
+struct CodexDotRoomSample: Equatable, Sendable {
+    enum Outcome: Equatable, Sendable { case started, success, failure }
+    let date: Date
+    let outcome: Outcome
+}
+
+struct CodexDotCheckProgress: Equatable, Sendable {
+    var elapsed: TimeInterval
+    var total: TimeInterval
+    var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, elapsed / total))
+    }
+}
+
+struct CodexDotRoomObservation: Equatable, Sendable {
+    /// A healthy room fetch returns in about a second. Past this, the unanswered request is abnormal.
+    static let unansweredLimit: TimeInterval = 8
+    private(set) var failureSince: Date?
+    private(set) var lastSuccessAt: Date?
+    private(set) var lastEventAt: Date?
+    private var checkingSince: Date?
+
+    mutating func observe(_ sample: CodexDotRoomSample) {
+        guard lastEventAt.map({ sample.date > $0 }) ?? true else { return }
+        lastEventAt = sample.date
+        switch sample.outcome {
+        case .started:
+            // Keep the first unanswered request. A retry must not move the clock forward.
+            if failureSince == nil, checkingSince == nil { checkingSince = sample.date }
+        case .success:
+            lastSuccessAt = sample.date
+            failureSince = nil
+            checkingSince = nil
+        case .failure:
+            if failureSince == nil { failureSince = sample.date }
+            checkingSince = nil
+        }
+    }
+
+    func verdict(now: Date, live: Bool) -> CodexVisibleStatus.Verdict {
+        guard live else { return .unchecked }
+        if let failureSince, lastSuccessAt.map({ $0 < failureSince }) ?? true { return .abnormal }
+        if let checkingSince, now.timeIntervalSince(checkingSince) > Self.unansweredLimit { return .abnormal }
+        // Codex stops fetching the room while the dot view is idle. The last success stays the result.
+        if lastSuccessAt != nil { return .normal }
+        if checkingSince != nil { return .checking }
+        return .unchecked
+    }
+
+    /// When the room request is abnormal. A hung request counts from eight seconds after it started.
+    func abnormalSince(now: Date, live: Bool) -> Date? {
+        guard verdict(now: now, live: live) == .abnormal else { return nil }
+        if let failureSince, lastSuccessAt.map({ $0 < failureSince }) ?? true { return failureSince }
+        return checkingSince?.addingTimeInterval(Self.unansweredLimit)
+    }
+
+    /// Progress while a room request is still inside the unanswered limit.
+    func checkProgress(now: Date, live: Bool) -> CodexDotCheckProgress? {
+        guard live, verdict(now: now, live: true) == .checking, let checkingSince else { return nil }
+        let elapsed = min(Self.unansweredLimit, max(0, now.timeIntervalSince(checkingSince)))
+        return CodexDotCheckProgress(elapsed: elapsed, total: Self.unansweredLimit)
+    }
+}
+
+enum CodexDotRoomCheck {
+    static let observationID = "dot-room"
+
+    static func sample(from line: String) -> CodexDotRoomSample? {
+        guard line.utf8.count <= 64 * 1024,
+              line.contains("[electron-message-handler]"),
+              line.contains("roomKind=dot"),
+              line.contains("stage=client.room_fetch"),
+              let dateToken = line.split(separator: " ", maxSplits: 1).first,
+              let date = CodexHealthLogParser.timestamp(String(dateToken)),
+              let match = line.range(of: #"(?:^|\s)outcome=(success|failure|aborted|delivery_unknown|started)(?:\s|$)"#, options: .regularExpression) else { return nil }
+        let token = line[match].split(separator: "=").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        let outcome: CodexDotRoomSample.Outcome
+        switch token {
+        case "success": outcome = .success
+        case "started": outcome = .started
+        case "failure", "aborted", "delivery_unknown": outcome = .failure
+        default: return nil
+        }
+        return CodexDotRoomSample(date: date, outcome: outcome)
     }
 }
 

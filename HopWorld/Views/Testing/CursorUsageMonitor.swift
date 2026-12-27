@@ -306,6 +306,7 @@ final class CursorUsageMonitor: ObservableObject {
     func refresh(allowKeychainInteraction: Bool = false) async {
         guard isMonitoringEnabled, !isRefreshing else { return }
         guard await LabUtilityProcess.allowInternet(userInitiated: allowKeychainInteraction) else { return }
+        guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {

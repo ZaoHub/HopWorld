@@ -29,6 +29,13 @@ import Foundation
         return ["type": "turn_context", "timestamp": ISO8601DateFormatter().string(from: base.addingTimeInterval(seconds)),
                 "payload": payload]
     }
+    static func response(_ seconds: Double, _ id: String, model: String, usage: [String: Int64],
+                         turn: String = "a", total: [String: Int64]? = nil) -> [String: Any] {
+        var payload: [String: Any] = ["response_id": id, "turn_id": turn, "model": model, "usage": usage]
+        if let total { payload["thread_token_usage"] = total }
+        return ["timestamp": ISO8601DateFormatter().string(from: base.addingTimeInterval(seconds)),
+                "type": "token_usage_record", "payload": payload]
+    }
     static func write(_ root: URL, _ filename: String, thread: String,
                       events: [[String: Any]], suffix: String = "", metadata: [String: Any] = [:]) throws {
         let file = root.appendingPathComponent(filename)
@@ -135,7 +142,7 @@ import Foundation
         precondition(withModels.events.count == 7 && !withModels.isPartial)
         let modelUsage = withModels.models(in: interval)
         precondition(modelUsage.count == 5)
-        precondition(modelUsage[0].displayName == "GPT-6 Astra High" && modelUsage[0].inputTokens == 50 && modelUsage[0].eventCount == 2)
+        precondition(modelUsage[0].displayName == "GPT-6 Astra 高" && modelUsage[0].inputTokens == 50 && modelUsage[0].eventCount == 2)
         let solUltra = modelUsage.first { $0.displayName == "GPT-6.1 Sol Ultra" }!
         precondition(solUltra.inputTokens == 10 && solUltra.outputTokens == 2 && solUltra.cachedInputTokens == 7)
         precondition(modelUsage.first { $0.model == nil }?.inputTokens == 6)
@@ -144,7 +151,13 @@ import Foundation
         precondition(selected.reduce(Int64(0)) { $0 + $1.outputTokens } == 2)
         precondition(withModels.models(in: DateInterval(start: base, duration: 20)).allSatisfy { $0.model == nil })
         precondition(CodexTokenModelUsage(model: nil, reasoningEffort: nil).displayName == "未记录模型 未记录档位")
-        precondition(CodexTokenModelUsage(model: "gpt-6.1-sol", reasoningEffort: nil).displayName == "GPT-6.1 Sol 未记录档位")
+        precondition(CodexTokenModelUsage(model: "gpt-6.3-astra", reasoningEffort: nil).displayName == "GPT-6.3 Astra 未记录档位")
+        precondition(CodexTokenModelUsage(model: "gpt-6.2-sol", reasoningEffort: "high").displayName == "GPT-6.2 Sol 高")
+        precondition(CodexTokenModelUsage(model: "gpt-6.2", reasoningEffort: "low").displayName == "GPT-6.2 轻度")
+        precondition(CodexTokenModelUsage(model: "gpt-6.1-sol", reasoningEffort: "xhigh").displayName == "GPT-6.1 Sol 极高")
+        precondition(CodexTokenModelUsage(model: "gpt-6.1-terra", reasoningEffort: "low").displayName == "GPT-6.1 Terra 轻度")
+        precondition(CodexTokenModelUsage(model: "gpt-6-luna", reasoningEffort: nil).displayName == "GPT-6 Luna 未记录档位")
+        precondition(CodexTokenModelUsage(model: "codex-auto-review", reasoningEffort: "low").displayName == "Codex Auto Review 轻度")
         precondition(CodexTokenModelUsage(model: "gpt-6.2-sol-pro", reasoningEffort: "future-effort").displayName == "GPT-6.2 Sol Pro future-effort")
         precondition(CodexTokenModelUsage(model: nil, reasoningEffort: nil).id != CodexTokenModelUsage(model: "unknown", reasoningEffort: nil).id)
 
@@ -188,6 +201,80 @@ import Foundation
         precondition(rates.resetObservations[0].fiveHourUsedPercent == 75)
         precondition(rates.resetObservations[0].weeklyResetsAt == base.addingTimeInterval(604800))
         precondition(rates.resetObservations[0].weeklyUsedPercent == 25)
+
+        // Desktop writes a per-response record even when the following token_count
+        // only repeats the pre-compaction total. The two cumulative counters can then diverge.
+        let modern = root.appendingPathComponent("modern")
+        let account = ["creator_account_id": "fixture-account"]
+        let turnA: [String: Any] = ["timestamp": "2026-01-01T00:00:00Z", "type": "turn_context",
+            "payload": ["turn_id": "a", "model": "gpt-6.2-sol", "effort": "xhigh"]]
+        let turnB: [String: Any] = ["timestamp": "2026-01-01T00:00:09Z", "type": "turn_context",
+            "payload": ["turn_id": "b", "model": "gpt-6.3-astra", "effort": "future-effort"]]
+        let direct = response(2, "r1", model: "gpt-6.3-astra", usage: counts(10, 2, 6), total: counts(10, 2, 6))
+        var mirror = event(3, total: counts(10, 2, 6), last: counts(10, 2, 6))
+        var mirrorPayload = mirror["payload"] as! [String: Any]
+        mirrorPayload["rate_limits"] = (rateOnly(3, limitID: "codex", fiveHour: fiveHourReset,
+            weekly: weeklyReset)["payload"] as! [String: Any])["rate_limits"]
+        mirror["payload"] = mirrorPayload
+        try write(modern, "sessions/main.jsonl", thread: "modern", events: [
+            turnA, direct, mirror,
+            response(4, "r2", model: "gpt-6.3-astra", usage: counts(243075, 4958, 242425)),
+            event(5, total: counts(10, 2, 6), last: counts(0, 0, 0)),
+            response(6, "r3", model: "gpt-6.3-astra", usage: counts(10, 2, 6), total: counts(243095, 4962, 242437)),
+            event(7, total: counts(20, 4, 12), last: counts(10, 2, 6)),
+            event(8, total: counts(20, 4, 12), last: counts(10, 2, 6)), turnB,
+            response(10, "r4", model: "gpt-6.3-astra", usage: counts(50, 5, 11)),
+            response(11, "r5", model: "gpt-99.7-nova", usage: counts(30, 4, 9), turn: "b"),
+            event(12, total: counts(50, 8, 21), last: counts(30, 4, 9)),
+            event(13, total: counts(59, 9, 22), last: counts(9, 1, 1))
+        ], metadata: account)
+        try write(modern, "archived_sessions/duplicate.jsonl", thread: "modern", events: [
+            direct, response(15, "r1", model: "gpt-6.3-astra", usage: counts(10, 2, 6))
+        ], metadata: account)
+        let modernHistory = try CodexTokenHistoryReader.read(codexHomeURL: modern)
+        precondition(modernHistory.events.map(\.inputTokens) == [10, 243075, 10, 50, 30, 9])
+        precondition(modernHistory.resetObservations.count == 1 && !modernHistory.isPartial)
+        let modernModels = modernHistory.models(in: interval, accountID: "fixture-account")
+        let astra63 = modernModels.first { $0.displayName == "GPT-6.3 Astra 极高" }!
+        precondition(astra63.eventCount == 4 && astra63.inputTokens == 243145 &&
+                     astra63.cachedInputTokens == 242448 && astra63.outputTokens == 4967)
+        let future = modernModels.first { $0.displayName == "GPT-99.7 Nova future-effort" }!
+        precondition(modernHistory.buckets(in: interval, bucketDuration: 1800, modelID: future.id)[0].inputTokens == 30)
+        precondition(modernHistory.events.last?.reasoningEffort == "future-effort")
+
+        let standalone = root.appendingPathComponent("standalone")
+        try write(standalone, "sessions/a.jsonl", thread: "standalone", events: [
+            response(1, "fresh", model: "gpt-6.3-astra", usage: counts(7, 2, 1)),
+            response(2, "invalid", model: "gpt-6.3-astra", usage: counts(1, 0, 2)),
+            event(3, total: counts(17, 3, 3), last: counts(10, 1, 2))
+        ], metadata: account)
+        let directHistory = try CodexTokenHistoryReader.read(codexHomeURL: standalone)
+        precondition(directHistory.events.count == 2 && directHistory.skippedRecords == 1)
+        precondition(directHistory.events[0].model == "gpt-6.3-astra" && directHistory.events[0].reasoningEffort == nil)
+
+        let delayed = root.appendingPathComponent("delayed")
+        try write(delayed, "sessions/a.jsonl", thread: "delayed", events: [
+            turnA, direct, turnB, event(11, total: counts(10, 2, 6), last: counts(10, 2, 6)),
+            response(12, "next", model: "gpt-6.3-astra", usage: counts(10, 2, 6), turn: "b", total: counts(20, 4, 12)),
+            event(13, total: counts(20, 4, 12)), event(14, total: counts(30, 6, 18)),
+            context(20, model: "legacy", effort: "low"), event(21, last: counts(15, 1, 3)),
+            context(22, model: "next", effort: "high"),
+            response(23, "new", model: "next", usage: counts(15, 1, 3))
+        ])
+        let delayedUsage = try CodexTokenHistoryReader.read(codexHomeURL: delayed)
+        precondition(!delayedUsage.isPartial && delayedUsage.events.map(\.inputTokens) == [10, 10, 10, 15, 15])
+        precondition(delayedUsage.events.map(\.reasoningEffort) == ["xhigh", "future-effort", "future-effort", "low", "high"])
+
+        let resumedAgent = root.appendingPathComponent("resumed-agent")
+        var seed = event(2, total: counts(100, 10, 30), last: counts(10, 1, 3))
+        seed["ordinal"] = 4
+        var replay = event(3, total: counts(100, 10, 30), last: counts(10, 1, 3))
+        replay["ordinal"] = 6
+        try write(resumedAgent, "sessions/a.jsonl", thread: "subagent", events: [
+            seed, replay, event(4, total: counts(120, 12, 40))
+        ], metadata: ["subagent_history_start_ordinal": 5])
+        let resumedUsage = try CodexTokenHistoryReader.read(codexHomeURL: resumedAgent)
+        precondition(resumedUsage.events.map(\.inputTokens) == [20] && !resumedUsage.isPartial)
 
         // Bucket end is exclusive, and cache reads remain a subset of input instead of being added again.
         let boundaries = CodexTokenHistorySnapshot(events: [
@@ -279,6 +366,42 @@ import Foundation
         cancelled.cancel()
         do { _ = try await cancelled.value; preconditionFailure("Reader must honor cancellation") }
         catch is CancellationError {}
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let supplemented = history.includingAccountDailyTokens([
+            CodexAccountDailyTokens(startDate: "2026-01-01", tokens: 1000),
+            CodexAccountDailyTokens(startDate: "2026-01-01", tokens: 5000),
+            CodexAccountDailyTokens(startDate: "2026-01-02", tokens: 10),
+            CodexAccountDailyTokens(startDate: "2026-01-03", tokens: 0),
+            CodexAccountDailyTokens(startDate: "bad", tokens: 40)
+        ], accountID: "acct", calendar: utc)
+        let added = supplemented.events.filter(\.isAccountSupplement)
+        precondition(added.count == 2 && added.allSatisfy { $0.accountID == "acct" && $0.outputTokens == 0 })
+        precondition(added.map(\.inputTokens) == [430, 10])
+        precondition(added.allSatisfy { $0.model == CodexTokenModelUsage.accountSupplementModel })
+        precondition(CodexTokenModelUsage(model: CodexTokenModelUsage.accountSupplementModel, reasoningEffort: nil).displayName == "账号按日合计")
+        let same = history.includingAccountDailyTokens([
+            CodexAccountDailyTokens(startDate: "2026-01-01", tokens: 570)
+        ], accountID: "acct", calendar: utc)
+        precondition(same.events.allSatisfy { !$0.isAccountSupplement })
+        let covered = DateInterval(start: base, duration: 2 * 24 * 3600)
+        let supplementedBuckets = supplemented.buckets(in: covered, bucketDuration: 24 * 3600, accountID: "acct")
+        precondition(supplementedBuckets.count == 2)
+        precondition(supplementedBuckets[0].supplementalTokens == 430 && supplementedBuckets[0].inputTokens == 430)
+        precondition(supplementedBuckets[1].inputTokens == 10 && supplementedBuckets[1].outputTokens == 0)
+        let combined = supplemented.buckets(in: covered, bucketDuration: 24 * 3600)
+        precondition(combined[0].inputTokens == 900 && combined[0].supplementalTokens == 430)
+        precondition(supplemented.buckets(in: covered, bucketDuration: 24 * 3600, accountID: "other").allSatisfy { $0.inputTokens == 0 })
+        let noonWindow = DateInterval(start: base.addingTimeInterval(10 * 3600), duration: 5 * 3600)
+        precondition(supplemented.models(in: noonWindow, includeDailyTotals: false).isEmpty)
+        precondition(supplemented.buckets(in: noonWindow, bucketDuration: 1800, includeDailyTotals: false)
+            .allSatisfy { $0.inputTokens == 0 && $0.outputTokens == 0 })
+        let observedNoon = supplemented.includingQuotaObservations([0, 60].map { offset in
+            CodexResetObservation(timestamp: base.addingTimeInterval(12 * 3600 - 30 + Double(offset)), accountID: "acct",
+                limitID: "codex", fiveHourResetsAt: noonWindow.end, fiveHourUsedPercent: 5, weeklyResetsAt: nil)
+        })
+        let noonRow = observedNoon.quotaComparisons(in: noonWindow, bucketDuration: 18000, minutes: 300, accountID: "acct")[0]
+        precondition(noonRow.status == .observed && noonRow.uncachedInputTokens == 0)
         print("Codex token history: all fixture checks passed")
 
         if CommandLine.arguments.contains("--live") {

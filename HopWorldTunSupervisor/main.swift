@@ -11,6 +11,18 @@ func runSupervisor() -> Int32 {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
     return 77
   }
+  if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "--location" {
+    guard let runtime = validatedRuntime(), let owner = uid_t(CommandLine.arguments[2]), owner != 0,
+          let host = pid_t(CommandLine.arguments[3]), host > 1,
+          let id = UUID(uuidString: CommandLine.arguments[4]) else { return 64 }
+    umask(0o077)
+    Task.detached {
+      let result = await MacLocationService.run(owner: owner, host: host, id: id)
+      cleanupRuntime(runtime)
+      exit(result)
+    }
+    dispatchMain()
+  }
   if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--serve" {
     guard let owner = uid_t(CommandLine.arguments[2]), owner != 0 else { return 64 }
     return runResident(owner: owner)

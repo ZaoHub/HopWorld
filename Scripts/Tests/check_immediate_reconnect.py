@@ -32,7 +32,12 @@ struct ConnectionState {
     var currentNodeID: UUID?
     var lastError: String?
 }
+@MainActor final class ExchangeController {
+    static let shared = ExchangeController()
+    func connectListed(_ node: ProxyNode) async { fatalError("unexpected exchange connection") }
+}
 struct ProxyNode {
+    var isExchangeLease = false
     let id = UUID()
     var countryCode: String? = "US"
     var countryName: String? = "United States"
@@ -81,7 +86,7 @@ enum Category { case network }
     func shutdown() async { isTesting = false; isProbingApps = false }
 }
 enum SubscriptionUpdateState { case idle, fetching }
-struct Subscription { var id = UUID() }
+struct Subscription { var id = UUID(); var isEnabled = true }
 @MainActor final class SubscriptionManager { var updateState = SubscriptionUpdateState.fetching }
 @MainActor final class CleanupGate {
     var continuation: CheckedContinuation<Void, Never>?
@@ -90,6 +95,7 @@ struct Subscription { var id = UUID() }
 }
 @MainActor final class ConnectionManager {
     var state = ConnectionState()
+    var sessionReady = false
     var isBusy = false
     var activeSettings: AppSettings?
     var calls = 0
@@ -102,6 +108,7 @@ struct Subscription { var id = UUID() }
     let operations = ConnectionOperations()
     var connectGeneration: Int { operations.generation }
     var onUnexpectedDisconnect: ((UUID?, String, Bool) -> Void)?
+    func flushSubscriptionTraffic() async {}
     func setAutomaticRecoveryPending(_ value: Bool) {}
     func cancelErrorIdleRecovery() { idleTimerCancelled = true }
     func logConnectionReplacement(node: ProxyNode, settings: AppSettings, reason: String?) {}
@@ -135,7 +142,21 @@ struct Subscription { var id = UUID() }
     }
 __MANAGER_METHODS__
 }
+struct ApplicationProxyError: Error {}
+@MainActor final class SoftwareRouter {
+    func stop(forget: Bool) async {}
+}
 @MainActor final class AppState {
+    let softwareRouter = SoftwareRouter()
+    func stopSoftwareRouteProbe() {}
+    var codexInviteTask: Task<Void, Never>?
+    var codexInviteCheckInProgress = false
+    var connectionCountryCode: String?
+    var recoveryNodeOrder: [UUID] = []
+    var applicationRecoveryRetryAt: Date?
+    var automaticRecoveryNeedsUserAction = false
+    func requireInternet(userInitiated: Bool) async -> Bool { true }
+    func nodeSubscriptionEnabled(_ node: ProxyNode) -> Bool { true }
     let connection = ConnectionManager()
     var nodes = [ProxyNode()]
     var settings = AppSettings()
@@ -168,6 +189,7 @@ __MANAGER_METHODS__
     var pendingAutomaticAppProbeNodeIDs: Set<UUID> = []
     var pendingManualAppProbeNodeIDs: Set<UUID> = []
     var automaticAppProbeTask: Task<Void, Never>?
+    var rankingTask: Task<Void, Never>?
     var automaticProbeGate: CleanupGate?
     var cancelledAutomaticProbes = 0
     let store = Store()
@@ -178,7 +200,7 @@ __MANAGER_METHODS__
     var guidance = 0
     func launch() async { await connectOnLaunchIfNeeded() }
     func preferredConnectNode() -> ProxyNode? { nodes.first }
-    func automaticallyRankedNodes(_ nodes: [ProxyNode]) -> [ProxyNode] { noRankedNodes ? [] : (rankedNodes ?? nodes) }
+    func automaticallyRankedNodes(_ nodes: [ProxyNode], preservingNodeID: UUID? = nil) -> [ProxyNode] { noRankedNodes ? [] : (rankedNodes ?? nodes) }
     func isCountryExcludedFromAutoSelect(_ code: String?) -> Bool { excludedCountry }
     func presentNoConnectionCandidates() { guidance += 1 }
     func purgePendingRemovalNodes() {}
@@ -453,7 +475,8 @@ __APP_METHODS__
 '''
 
 fixture = fixture.replace("__APP_METHODS__", "\n".join(method(app_source, signature) for signature in [
-    "private func beginConnectionRequest()",
+    "private var connectionScopedNodes:",
+    "private func beginConnectionRequest(",
     "private func connectOnLaunchIfNeeded()",
     "private func restorableConnectedNode(",
     "private func markConnectedForNextLaunch(",

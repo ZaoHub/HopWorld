@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>跃界 · WebRTC 保护</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+</head>
+<body>
+    <h1>WebRTC 保护</h1>
+    <div role="status" aria-live="polite">
+        <strong id="policy">正在读取浏览器设置…</strong>
+        <p id="control"></p>
+    </div>
+    <button type="button" id="action" disabled>限制非代理 UDP</button>
+    <p id="error" role="alert" hidden></p>
+    <footer>适用于当前浏览器配置，断开跃界后仍保留。更改后请刷新网页。音视频通话可能变慢或无法连接。</footer>
+</body>
+</html>

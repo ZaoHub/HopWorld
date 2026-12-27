@@ -92,9 +92,11 @@ private struct SubStatTile: View {
 }
 
 struct SubscriptionListView: View {
+    let mainWindowSize: Binding<CGSize>
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var confirmDelete: Subscription?
+    @State private var trafficSubscription: Subscription?
     /// 节点数 / 分享链接条数只在订阅或节点变化时重算，不跟监测状态一起刷新。
     @State private var nodeCounts: [UUID: Int] = [:]
     @State private var activeNodeTotal = 0
@@ -135,6 +137,7 @@ struct SubscriptionListView: View {
                                 probeTargets: current == .probingApps
                                     ? appState.settings.automaticAppProbeTargets : [],
                                 palette: palette,
+                                connection: appState.connection,
                                 onView: { appState.viewingSubscriptionID = sub.id },
                                 onEdit: { appState.editingSubscriptionID = sub.id },
                                 onRefresh: {
@@ -143,6 +146,7 @@ struct SubscriptionListView: View {
                                 onTest: {
                                     Task { await appState.testSubscriptionNodes([sub.id]) }
                                 },
+                                onShowTraffic: { trafficSubscription = sub },
                                 onDelete: { confirmDelete = sub },
                                 onToggleEnabled: { toggleSubscriptionEnabled(sub) }
                             )
@@ -150,6 +154,7 @@ struct SubscriptionListView: View {
                             .contextMenu {
                                 Button("查看") { appState.viewingSubscriptionID = sub.id }
                                 Button("编辑") { appState.editingSubscriptionID = sub.id }
+                                Button("流量监控") { trafficSubscription = sub }
                                 if !sub.isShareLinksBundle {
                                     Button("立即更新") {
                                         Task { await appState.refreshSubscription(sub.id) }
@@ -197,6 +202,11 @@ struct SubscriptionListView: View {
         .sheet(item: editingBinding) { sub in
             SubscriptionEditorView(mode: .edit(sub))
                 .environmentObject(appState)
+        }
+        .sheet(item: $trafficSubscription) { sub in
+            SubscriptionTrafficView(subscription: sub, connection: appState.connection, mainWindowSize: mainWindowSize,
+                                    configuredApplications: appState.settings.proxyApplications,
+                                    subscriptionNodes: appState.nodes.filter { $0.subscriptionID == sub.id && !$0.pendingRemoval })
         }
         .confirmationDialog(
             "删除订阅「\(confirmDelete?.name ?? "")」？",
@@ -463,10 +473,12 @@ struct SubscriptionCard: View, Equatable {
     var activity: SubscriptionActivity? = nil
     var probeTargets: [AppProbeTarget] = []
     var palette: SubPalette
+    let connection: ConnectionManager
     var onView: () -> Void
     var onEdit: () -> Void
     var onRefresh: () -> Void
     var onTest: () -> Void
+    var onShowTraffic: () -> Void
     var onDelete: () -> Void
     var onToggleEnabled: () -> Void
 
@@ -477,28 +489,11 @@ struct SubscriptionCard: View, Equatable {
             && lhs.activity == rhs.activity
             && lhs.probeTargets.map(\.id) == rhs.probeTargets.map(\.id)
             && lhs.palette.scheme == rhs.palette.scheme
+            && lhs.connection === rhs.connection
     }
 
     var body: some View {
         HStack(spacing: 14) {
-            VStack(spacing: 0) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                    .shadow(color: statusColor.opacity(0.6), radius: 3)
-                Rectangle()
-                    .fill(palette.line)
-                    .frame(width: 1.5, height: 12)
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(statusColor.opacity(0.12))
-                    Image(systemName: subscription.isShareLinksBundle ? "doc.on.clipboard.fill" : "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(statusColor)
-                }
-                .frame(width: 22, height: 22)
-            }
-
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Text(subscription.name)
@@ -528,6 +523,7 @@ struct SubscriptionCard: View, Equatable {
                         metadataBadge(updateScheduleText, icon: "clock")
                     }
                 }
+                trafficSummary
             }
 
             Spacer(minLength: 12)
@@ -562,6 +558,7 @@ struct SubscriptionCard: View, Equatable {
             Menu {
                 Button("查看", action: onView)
                 Button("编辑", action: onEdit)
+                Button("流量监控", action: onShowTraffic)
                 Button("测试本组全部节点", action: onTest)
                 Divider()
                 Button("删除", role: .destructive, action: onDelete)
@@ -573,6 +570,13 @@ struct SubscriptionCard: View, Equatable {
             }
             .menuStyle(.borderlessButton)
             .help("更多操作")
+        }
+        .padding(.leading, 36)
+        .frame(minHeight: 42)
+        .overlay(alignment: .leading) {
+            statusRail
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .padding(14)
         .background {
@@ -600,6 +604,69 @@ struct SubscriptionCard: View, Equatable {
         .onHover { isHovered = $0 }
         .onTapGesture(perform: onView)
         .help(detailLine == "尚未更新" ? oneLineMeta : detailLine)
+    }
+
+    private var statusRail: some View {
+        VStack(spacing: 0) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+                .shadow(color: statusColor.opacity(0.6), radius: 3)
+            Rectangle()
+                .fill(palette.line)
+                .frame(width: 1.5)
+                .frame(maxHeight: .infinity)
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(statusColor.opacity(0.12))
+                Image(systemName: subscription.isShareLinksBundle ? "doc.on.clipboard.fill" : "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(statusColor)
+            }
+            .frame(width: 22, height: 22)
+        }
+    }
+
+    private var trafficSummary: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { context in
+            let totals = connection.subscriptionTraffic.cardTotals(
+                for: subscription.id, today: SubscriptionTraffic.day(context.date)
+            )
+            let provider = subscription.providerTraffic
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { trafficSummaryLines(provider: provider, totals: totals) }
+                VStack(alignment: .leading, spacing: 4) { trafficSummaryLines(provider: provider, totals: totals) }
+            }
+            .font(.caption)
+            .foregroundStyle(palette.subtext)
+        }
+    }
+
+    @ViewBuilder
+    private func trafficSummaryLines(provider: ProviderTraffic?, totals: (total: TrafficBytes, today: TrafficBytes)) -> some View {
+        if let provider {
+            trafficSummaryRow("总流量", text: ProviderTraffic.gigabyteText(provider.total))
+            trafficSummaryRow("剩余", text: ProviderTraffic.gigabyteText(provider.remaining))
+        } else {
+            trafficSummaryRow("总流量", bytes: totals.total)
+        }
+        trafficSummaryRow("今日流量", bytes: totals.today)
+    }
+
+    private func trafficSummaryRow(_ title: String, bytes: TrafficBytes) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            SubscriptionTrafficAmounts(bytes: bytes)
+        }
+        .fixedSize()
+    }
+
+    private func trafficSummaryRow(_ title: String, text: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Text(text).monospacedDigit()
+        }
+        .fixedSize()
     }
 
     private var refreshBadge: some View {
@@ -1390,6 +1457,7 @@ struct SubscriptionEditorView: View {
     @State private var showingUpdateModeHelp = false
     @State private var testAfterUpdate = true
     @State private var smartMergeMissingLimit = 3
+    @State private var mergeByName = false
     @State private var autoCleanupUnavailableNodes = false
     @State private var unavailableCleanupDays = 3
     @State private var refreshAfterSave = false
@@ -1695,11 +1763,16 @@ struct SubscriptionEditorView: View {
                         )
                     }
                     if sourceKind == .remoteURL {
-                        Toggle("定时更新后测试新节点", isOn: $testAfterUpdate)
+                        Toggle("更新后自动测试新节点", isOn: $testAfterUpdate)
+                            .help("定时更新后测试新增、未测和配置变化的节点。使用独立优选且开启「测速后自动测试应用连通」时，手动更新也会自动补测。")
                     }
                     if updateMode == .smartMerge {
                         Stepper("连续缺失 \(smartMergeMissingLimit) 次后删除", value: $smartMergeMissingLimit, in: 1...10)
                     }
+                    Toggle("同名换端口时合并成一条", isOn: $mergeByName)
+                    Text("只作用于这条订阅。协议和显示名相同就更新原来那一条，改名后仍然有效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("长期不可用 / 失败节点清理") {
@@ -1782,6 +1855,7 @@ struct SubscriptionEditorView: View {
             updateMode = sub.updateMode
             testAfterUpdate = sub.testAfterUpdate
             smartMergeMissingLimit = sub.smartMergeMissingLimit
+            mergeByName = sub.mergeByName == true
             autoCleanupUnavailableNodes = sub.autoCleanupUnavailableNodes ?? false
             unavailableCleanupDays = min(30, max(1, sub.unavailableCleanupDays ?? 3))
             if sub.sourceKind == .remoteURL {
@@ -1829,6 +1903,7 @@ struct SubscriptionEditorView: View {
                 created.updateMode = updateMode
                 created.testAfterUpdate = testAfterUpdate
                 created.smartMergeMissingLimit = smartMergeMissingLimit
+                created.mergeByName = mergeByName
                 created.autoCleanupUnavailableNodes = autoCleanupUnavailableNodes
                 created.unavailableCleanupDays = unavailableCleanupDays
                 appState.updateSubscription(created)
@@ -1858,6 +1933,7 @@ struct SubscriptionEditorView: View {
                 updated.isEnabled = isEnabled
                 updated.updateMode = updateMode
                 updated.smartMergeMissingLimit = smartMergeMissingLimit
+                updated.mergeByName = mergeByName
                 updated.autoCleanupUnavailableNodes = autoCleanupUnavailableNodes
                 updated.unavailableCleanupDays = unavailableCleanupDays
                 appState.updateSubscription(updated, refreshAfterSave: false)
@@ -1907,6 +1983,7 @@ struct SubscriptionEditorView: View {
                 updated.updateMode = updateMode
                 updated.testAfterUpdate = testAfterUpdate
                 updated.smartMergeMissingLimit = smartMergeMissingLimit
+                updated.mergeByName = mergeByName
                 updated.autoCleanupUnavailableNodes = autoCleanupUnavailableNodes
                 updated.unavailableCleanupDays = unavailableCleanupDays
                 appState.updateSubscription(updated)
@@ -2033,6 +2110,8 @@ struct ImportLinksView: View {
             return "当前筛选为全部订阅，将加入「手动导入」。若要加到某个订阅，请先在节点列表选中该订阅。"
         case .manual:
             return "将加入「手动导入」。"
+        case .exchange:
+            return "Exchange 授权不能通过分享链接导入。"
         case .subscription(let id):
             let name = appState.subscription(for: id)?.name ?? "当前订阅"
             return "将加入订阅「\(name)」。"

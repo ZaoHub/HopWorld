@@ -1,0 +1,18 @@
+#include "Signing.xcconfig"
+
+// The two Mac development schemes use one keychain identity for the entire bundle.
+// Fail visibly if the local mapping is absent instead of falling back to ad hoc.
+HOPWORLD_SAFARI_IDENTITY = Missing identity in Configs/SafariSigning.local.xcconfig
+#include? "SafariSigning.local.xcconfig"
+
+HOPWORLD_DEVELOPMENT_TEAM[sdk=macosx*] = $(HOPWORLD_SAFARI_TEAM)
+HOPWORLD_CODE_SIGN_STYLE[sdk=macosx*] = Manual
+HOPWORLD_CODE_SIGN_IDENTITY[sdk=macosx*] = $(HOPWORLD_SAFARI_IDENTITY)
+HOPWORLD_CODE_SIGNING_REQUIRED[sdk=macosx*] = YES
+HOPWORLD_SAFARI_LOCATION_GROUP[sdk=macosx*] = $(HOPWORLD_DEVELOPMENT_TEAM).com.hopworld.safari-location
+HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS[sdk=macosx*] = HopWorldSafariLocation/SafariLocation.shared.entitlements
+HOPWORLD_APP_ENTITLEMENTS[sdk=macosx*] = HopWorld/HopWorld.safari.entitlements
+
+// The Network Extension requires separate provisioning. Keep the regular VPN scheme independent.
+HOPWORLD_SYSTEM_VPN[sdk=macosx*] = NO
+HOPWORLD_TUNNEL_ENTITLEMENTS[sdk=macosx*] = HopWorldTunnel/HopWorldTunnel.entitlements

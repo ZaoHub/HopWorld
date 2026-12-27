@@ -10,6 +10,8 @@ app = (root / "HopWorld/App/AppState.swift").read_text()
 connection = (root / "HopWorld/Models/ConnectionState.swift").read_text()
 crypto = (root / "HopWorld/Utilities/CryptoUtil.swift").read_text()
 fixture = "import Foundation\nimport CryptoKit\n"
+fixture += "enum AppProbeOutcome { case untested, passed, failed }\n"
+fixture += declaration((root / "HopWorld/Parsers/SubscriptionParser.swift").read_text(), "enum ParserError:", "") + "\n"
 fixture += "\n".join(declaration(connection, signature, "") for signature in [
     "enum TestStage:", "struct NodeTestResult:", "struct NodeExitMetadata:", "enum ExitIPType:",
 ])
@@ -18,6 +20,7 @@ fixture += "\n" + "\n".join(declaration(crypto, signature, "") for signature in 
 ])
 fixture += r'''
 struct AppSettings {
+    var hasAutomaticApplicationRoutes = false
     var autoAppProbeUsableNodes = false
     func shouldResolveChineseCity(for node: ProxyNode) -> Bool { false }
 }
@@ -30,6 +33,9 @@ enum CountryResolver {
 }
 @MainActor final class AppState {
     var nodes: [ProxyNode] = []
+    struct TestManager { var isTesting = false }
+    var testManager = TestManager()
+    func storeNodes(_ updated: [ProxyNode], publish: Bool) { nodes = updated }
     var settings = AppSettings()
     var connection = Connection()
     func persist() {}

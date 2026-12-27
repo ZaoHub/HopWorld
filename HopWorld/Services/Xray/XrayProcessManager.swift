@@ -41,7 +41,7 @@ actor XrayProcessManager {
         process?.isRunning == true
     }
 
-    func start(configURL: URL) async throws {
+    func start(configURL: URL, activeNode: ProxyNode? = nil, bridgeVersion: String = SingBoxInstaller.selectedVersion) async throws {
         await stop()
 
         let binary: URL
@@ -61,7 +61,9 @@ actor XrayProcessManager {
                 throw XrayProcessError.startFailed("MASQUE 需要 Xray \(XrayInstaller.masqueMinimumVersion) 或更新版本，请在设置中更新内核")
             }
         }
-        let runtimeConfig = try await singBoxBridge.prepare(configURL: configURL) { [weak self] in
+        let addresses = await BridgeAddresses.resolve([activeNode].compactMap { $0 })
+        try Task.checkCancellation()
+        let runtimeConfig = try await singBoxBridge.prepare(configURL: configURL, addresses: addresses, version: bridgeVersion) { [weak self] in
             Task { await self?.bridgeTerminated() }
         }
         let process = Process()
@@ -229,7 +231,8 @@ actor SingBoxConnectionBridge {
         capture.map { String(decoding: $0.snapshot(maxBytes: maxBytes), as: UTF8.self) } ?? ""
     }
 
-    func prepare(configURL: URL, onTerminated: @escaping @Sendable () -> Void) async throws -> URL {
+    func prepare(configURL: URL, addresses: [String: [String]] = [:], version: String = SingBoxInstaller.selectedVersion,
+                 onTerminated: @escaping @Sendable () -> Void) async throws -> URL {
         var config = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? [String: Any] ?? [:]
         var outbounds = config["outbounds"] as? [[String: Any]] ?? []
         let indices = outbounds.indices.filter { outbounds[$0][SingBoxConnectionConfig.marker] != nil }
@@ -238,7 +241,7 @@ actor SingBoxConnectionBridge {
         try FileManager.default.createDirectory(at: session, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         directory = session
         do {
-            let executable = try await SingBoxBridgeBinary.shared.url()
+            let executable = try await SingBoxBridgeBinary.shared.url(version: version)
             binary = executable
             let reservation = try LocalTestPorts(count: indices.count)
             var inbounds: [[String: Any]] = []
@@ -252,12 +255,12 @@ actor SingBoxConnectionBridge {
                     throw XrayProcessError.startFailed("sing-box 节点配置格式无效")
                 }
                 upstream["tag"] = tag
-                upstreams.append(upstream)
+                upstreams += SingBoxConnectionConfig.liveOutbounds(upstream, addresses: addresses)
                 inbounds.append(["type": "socks", "tag": "in-\(offset)", "listen": "127.0.0.1", "listen_port": port,
                                  "users": [["username": "hopworld", "password": password]]])
                 rules.append(["inbound": ["in-\(offset)"], "action": "route", "outbound": tag])
-                outbounds[index]["settings"] = ["servers": [["address": "127.0.0.1", "port": port,
-                                                           "users": [["user": "hopworld", "pass": password]]]]]
+                outbounds[index]["settings"] = XrayConfigBuilder.socksOutboundSettings(
+                    host: "127.0.0.1", port: port, user: "hopworld", password: password)
             }
             let bridgeConfig: [String: Any] = [
                 "log": ["level": "info", "timestamp": true],
@@ -354,48 +357,48 @@ enum LanForwardPorts {
     }
 
     /// HTTP is 17890 and SOCKS5 is 17891. A busy pair fails instead of moving to the next ports.
-    static func reserve(avoiding: Set<Int>) throws -> Hold {
-        if avoiding.contains(firstChoice) || avoiding.contains(socksChoice) {
-            throw SoftwareRouterError.noFreePort
+    static func reserve(avoiding: Set<Int>, http: Int = firstChoice, socks: Int = socksChoice) throws -> Hold {
+        if let conflict = [http, socks].first(where: avoiding.contains) {
+            throw SoftwareRouterError.configurationConflict(conflict)
         }
-        guard let httpFD = bind(firstChoice) else { throw SoftwareRouterError.noFreePort }
-        guard let socksFD = bind(socksChoice) else {
+        let httpFD = try bind(http)
+        do {
+            let socksFD = try bind(socks)
+            return Hold(http: http, socks: socks, descriptors: [httpFD, socksFD])
+        } catch {
             close(httpFD)
-            throw SoftwareRouterError.noFreePort
-        }
-        return Hold(http: firstChoice, socks: socksChoice, descriptors: [httpFD, socksFD])
-    }
-
-    /// Earlier launches can leave a LAN core on 17890. Only those cores are ended, not the main connection.
-    static func endStaleLanCores() async {
-        let text = await Task.detached(priority: .utility) { () -> String in
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/bin/ps")
-            task.arguments = ["-axo", "pid=,command="]
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = FileHandle.nullDevice
-            guard (try? task.run()) != nil else { return "" }
-            // Drain first. Waiting while the pipe is full never returns.
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
-            return String(decoding: data, as: UTF8.self)
-        }.value
-        let selfPID = ProcessInfo.processInfo.processIdentifier
-        for line in text.split(separator: "\n") {
-            let parts = line.trimmingCharacters(in: .whitespaces).split(
-                maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" }
-            )
-            guard parts.count == 2, let pid = Int32(parts[0]), pid > 0, pid != selfPID else { continue }
-            guard isStaleLanCore(command: String(parts[1])) else { continue }
-            kill(pid, SIGKILL)
+            throw error
         }
     }
 
-    static func isStaleLanCore(command: String) -> Bool {
-        let lower = command.lowercased()
-        return lower.contains("xray") && lower.contains("lan-") && lower.contains(".json")
-            && !lower.contains("config-")
+    /// The old listener may still be shutting down when an updated app launches.
+    /// Never stop a process just because its command mentions "lan-" or "xray".
+    @MainActor
+    static func reserveWhenAvailable(
+        restoring: Bool,
+        attempt: () throws -> Hold,
+        onWait: (Int) -> Void,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async throws -> Hold {
+        var elapsed = Duration.zero
+        let limit: Duration = restoring ? .seconds(120) : .milliseconds(1050)
+        var delay = Duration.milliseconds(150)
+        var waitingFor: Int?
+        while true {
+            try Task.checkCancellation()
+            do { return try attempt() }
+            catch SoftwareRouterError.noFreePort(let port) {
+                guard elapsed < limit else { throw SoftwareRouterError.noFreePort(port) }
+                if restoring, waitingFor != port {
+                    waitingFor = port
+                    onWait(port)
+                }
+                let pause = min(delay, limit - elapsed)
+                try await sleep(pause)
+                elapsed += pause
+                if elapsed >= .seconds(1) { delay = min(.seconds(5), delay * 2) }
+            }
+        }
     }
 
     /// Session directories created under the temp folder. Storage cleanup uses the same list.
@@ -404,7 +407,10 @@ enum LanForwardPorts {
     ]
 
     static func isOrphanSessionCore(command: String) -> Bool {
-        sessionDirectoryPrefixes.contains { command.contains($0) }
+        guard command.hasSuffix(".json"),
+              command.contains("/xray run -config ") || command.contains("/xray -config ")
+                || (command.contains("/sing-box") && command.contains(" run -c ")) else { return false }
+        return sessionDirectoryPrefixes.contains { command.contains("/" + $0) }
     }
 
     static func belongsToProcessTree(pid: Int32, root: Int32, parents: [Int32: Int32]) -> Bool {
@@ -419,9 +425,9 @@ enum LanForwardPorts {
         return false
     }
 
-    private static func bind(_ port: Int) -> Int32? {
+    private static func bind(_ port: Int) throws -> Int32 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return nil }
+        guard fd >= 0 else { throw SoftwareRouterError.socketFailure(port, errno) }
         var reuse: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse)))
         var address = sockaddr_in()
@@ -434,7 +440,12 @@ enum LanForwardPorts {
                 Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard bound == 0 else { close(fd); return nil }
+        guard bound == 0 else {
+            let code = errno
+            close(fd)
+            if code == EADDRINUSE { throw SoftwareRouterError.noFreePort(port) }
+            throw SoftwareRouterError.socketFailure(port, code)
+        }
         return fd
     }
 }
@@ -576,6 +587,17 @@ struct SoftwareRouteExit: Equatable, Sendable, Codable {
     var countryCode: String?
     var city: String?
     var ip: String?
+    var region: String?
+
+    /// The main batch can fill a missing result after a successful app probe.
+    /// A live connection may already have supplied a newer result in the meantime.
+    func fillMissingExit(on node: inout ProxyNode) {
+        guard AppProbeExitPolicy.missing.needsExit(for: node), let ip = ExitIPTester.validIP(ip) else { return }
+        let observation = NodeExitMetadata(ip: ip, city: city, countryCode: countryCode, region: region)
+        if ExitIPTester.validIP(node.exitMetadata?.ip) != nil && observation.measuredIPCountryCode == nil { return }
+        node.exitMetadata = observation
+        CountryResolver.applyExitIP(to: &node, countryCode: countryCode, countryName: country)
+    }
 }
 
 /// Which subscription groups the software router may test. A disabled subscription stays eligible.
@@ -663,6 +685,22 @@ enum SoftwareRouteSchedule {
     static func isDue(now: Date, enabled: Bool, interval: TimeInterval, lastRun: Date?) -> Bool {
         guard enabled, interval > 0, let lastRun else { return false }
         return now.timeIntervalSince(lastRun) >= interval
+    }
+}
+
+enum SoftwareRouteRecovery: Equatable {
+    case switchTo(Int), refresh, wait
+
+    static func canResume(since: Date, current: Date?, phase: SoftwareRouter.Phase, enabled: Bool) -> Bool {
+        enabled && phase == .connected && since == current
+    }
+
+    /// Called only after the current session missed its latency target.
+    static func action(pool: [UUID], current: UUID?, lastRefresh: Date?, now: Date) -> Self {
+        let next = current.flatMap { pool.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        if next < pool.count { return .switchTo(next) }
+        if let lastRefresh, now.timeIntervalSince(lastRefresh) < 180 { return .wait }
+        return .refresh
     }
 }
 
@@ -796,12 +834,16 @@ enum SoftwareRoutePreferences {
 }
 
 enum SoftwareRouterError: LocalizedError {
-    case noFreePort
+    case noFreePort(Int)
+    case configurationConflict(Int)
+    case socketFailure(Int, Int32)
     case notReady(String)
 
     var errorDescription: String? {
         switch self {
-        case .noFreePort: return "局域网端口 17890 仍被占用"
+        case .noFreePort(let port): return "局域网端口 \(port) 仍被占用"
+        case .configurationConflict(let port): return "软路由端口 \(port) 与主应用端口冲突"
+        case .socketFailure(let port, let code): return "无法绑定局域网端口 \(port)（系统错误 \(code)）"
         case .notReady(let detail): return detail
         }
     }
@@ -838,8 +880,6 @@ final class SoftwareRouter: ObservableObject {
     @Published private(set) var latencyFailoverEnabled: Bool
     @Published private(set) var latencyFailoverMaxSeconds: Int
     @Published private(set) var latencyFailoverTopCount: Int
-    /// Index within the ranked top-N pool for latency-driven rotation.
-    private(set) var failoverRotationIndex: Int = 0
     private(set) var connectedSince: Date?
     private(set) var lastLatencyFailoverCheck: Date?
     private(set) var lastLatencyFailoverAction: Date?
@@ -847,7 +887,19 @@ final class SoftwareRouter: ObservableObject {
     private(set) var lastTestRun: Date?
 
     private let xray = XrayProcessManager()
-    private var generation = 0
+    private let operations = ConnectionOperations()
+    private var generation: Int { operations.generation }
+
+    private var trafficMeter: (port: Int, session: SubscriptionTrafficSession)?
+    private var trafficTask: Task<Void, Never>?
+    private(set) var probeHTTPPort: Int?
+    var activeTrafficSubscriptionID: UUID? {
+        phase == .connected ? trafficMeter?.session.subscriptionID : nil
+    }
+    var subscriptionTrafficRates: [SubscriptionTrafficSession.RateSample] {
+        trafficMeter?.session.rates ?? []
+    }
+    var onSubscriptionUsage: ((SubscriptionTraffic.Usage, UUID, UUID?, Date) -> Void)?
 
     init() {
         selectedTargets = []
@@ -1012,14 +1064,6 @@ final class SoftwareRouter: ObservableObject {
         storeLatencyFailover()
     }
 
-    func noteFailoverRotationIndex(_ index: Int) {
-        failoverRotationIndex = max(0, index)
-    }
-
-    func resetFailoverRotation() {
-        failoverRotationIndex = 0
-    }
-
     func noteLatencyFailoverCheck(_ date: Date) {
         lastLatencyFailoverCheck = date
     }
@@ -1067,9 +1111,15 @@ final class SoftwareRouter: ObservableObject {
         SoftwareRoutePreferences.saveRanks(ranks)
     }
 
-    func start(node: ProxyNode, title: String, avoidingPorts: Set<Int>) async {
-        generation += 1
-        let token = generation
+    typealias RestoreNode = @MainActor () -> ProxyNode?
+
+    func start(node: ProxyNode, title: String, avoidingPorts: Set<Int>, restoring: RestoreNode? = nil) async {
+        try? await operations.perform { token in
+            await self.startCore(node: node, title: title, avoidingPorts: avoidingPorts, token: token, restoring: restoring)
+        }
+    }
+
+    private func startCore(node: ProxyNode, title: String, avoidingPorts: Set<Int>, token: Int, restoring: RestoreNode?) async {
         phase = .connecting
         message = nil
         nodeID = node.id
@@ -1077,34 +1127,60 @@ final class SoftwareRouter: ObservableObject {
         httpPort = nil
         socksPort = nil
         lanAddresses = []
-        await xray.setTerminationHandler { [weak self] in
-            Task { @MainActor in self?.noteUnexpectedExit() }
-        }
+        await finishTraffic(token: token)
+        guard token == generation else { return }
         await xray.stop()
-        await LanForwardPorts.endStaleLanCores()
+        guard token == generation else { return }
+        await xray.setTerminationHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                self.noteUnexpectedExit()
+            }
+        }
+        guard token == generation else { return }
         do {
-            var held = try await reserveFixedPorts(avoiding: avoidingPorts)
+            var held = try await LanForwardPorts.reserveWhenAvailable(
+                restoring: restoring != nil, attempt: { try LanForwardPorts.reserve(avoiding: avoidingPorts) },
+                onWait: { port in
+                    self.message = "正在等待端口 \(port) 释放，最多等待 2 分钟"
+                    AppLogger.shared.info("软路由正在等待端口 \(port) 释放", category: .network)
+                }
+            )
             defer { held.release() }
-            guard token == generation else { return }
+            guard token == generation, !Task.isCancelled else { return }
+            message = nil
+            // The subscription may have rotated the ports while we waited.
+            var node = node
+            if let restoring {
+                guard let latest = restoring(), latest.id == node.id, latest.enabled, !latest.pendingRemoval else {
+                    throw SoftwareRouterError.notReady("上次连接的节点已不可用，请重新选择")
+                }
+                node = latest
+            }
             let http = held.http
             let socks = held.socks
-            let config = try XrayConfigBuilder.buildLanForward(node: node, httpPort: http, socksPort: socks)
+            let internalPorts = try node.subscriptionID.map { _ in try LocalTestPorts(count: 3) }
+            let meter = internalPorts.map {
+                (port: $0.ports[0], password: UUID().uuidString, statsPort: $0.ports[1], probePort: $0.ports[2])
+            }
+            let config = try XrayConfigBuilder.buildLanForward(node: node, httpPort: http, socksPort: socks, meter: meter)
             let file = try XrayProcessManager.configDirectory().appendingPathComponent("lan-\(UUID().uuidString).json")
             try XrayConfigBuilder.writeJSON(config, to: file)
             held.release()
+            internalPorts?.release()
             guard token == generation else {
                 try? FileManager.default.removeItem(at: file)
                 return
             }
-            do { try await xray.start(configURL: file) }
+            do { try await xray.start(configURL: file, activeNode: node) }
             catch {
                 try? FileManager.default.removeItem(at: file)
                 throw error
             }
             try? FileManager.default.removeItem(at: file)
-            guard token == generation else { await xray.stop(); return }
+            guard token == generation else { return }
             let ready = await waitUntilListening(http: http, socks: socks, token: token)
-            guard token == generation else { await xray.stop(); return }
+            guard token == generation else { return }
             guard await xray.isRunning(), ready else {
                 let log = await xray.readRecentOutput()
                 let detail = log.isEmpty ? "局域网端口未就绪" : "局域网端口未就绪：\(log.suffix(300))"
@@ -1113,6 +1189,11 @@ final class SoftwareRouter: ObservableObject {
             httpPort = http
             socksPort = socks
             lanAddresses = LanAddresses.current()
+            probeHTTPPort = meter?.probePort
+            if let id = node.subscriptionID, let meter {
+                trafficMeter = (meter.statsPort, SubscriptionTrafficSession(subscriptionID: id, applications: [], nodeID: node.id))
+                startTraffic(token: token)
+            }
             phase = .connected
             connectedSince = Date()
             SoftwareRoutePreferences.saveConnectedNodeID(node.id)
@@ -1120,28 +1201,50 @@ final class SoftwareRouter: ObservableObject {
         } catch {
             guard token == generation else { return }
             await xray.stop()
+            guard token == generation else { return }
             phase = .failed
             message = error.localizedDescription
             AppLogger.shared.warning("软路由连接失败：\(error.localizedDescription)。主连接未改动", category: .network)
         }
     }
 
-    private func reserveFixedPorts(avoiding: Set<Int>) async throws -> LanForwardPorts.Hold {
-        var lastError: Error = SoftwareRouterError.noFreePort
-        for attempt in 0..<8 {
-            do { return try LanForwardPorts.reserve(avoiding: avoiding) }
-            catch {
-                lastError = error
-                if attempt == 7 { break }
-                try? await Task.sleep(nanoseconds: 150_000_000)
+    private func startTraffic(token: Int) {
+        trafficTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled, self.generation == token, let port = self.trafficMeter?.port {
+                if let snapshot = await XrayStatsClient.queryInboundTraffic(apiPort: port),
+                   !Task.isCancelled, self.generation == token, var meter = self.trafficMeter {
+                    let now = Date()
+                    let usage = meter.session.delta(snapshot, at: now)
+                    self.trafficMeter = meter
+                    self.onSubscriptionUsage?(usage, meter.session.subscriptionID, meter.session.nodeID, now)
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
-        throw lastError
+    }
+
+    private func finishTraffic(token: Int) async {
+        trafficTask?.cancel()
+        trafficTask = nil
+        probeHTTPPort = nil
+        guard var meter = trafficMeter else { return }
+        trafficMeter = nil
+        if await xray.isRunning(), token == generation,
+           let snapshot = await XrayStatsClient.queryInboundTraffic(apiPort: meter.port), token == generation {
+            let now = Date()
+            let usage = meter.session.delta(snapshot, at: now)
+            onSubscriptionUsage?(usage, meter.session.subscriptionID, meter.session.nodeID, now)
+        }
     }
 
     /// `forget` is false when the app is quitting, so the next launch can start this node again.
     func stop(forget: Bool = true) async {
-        generation += 1
+        try? await operations.perform { token in
+            await self.stopCore(forget: forget, token: token)
+        }
+    }
+
+    private func stopCore(forget: Bool, token: Int) async {
         let wasRunning = phase == .connected || phase == .connecting
         phase = .idle
         message = nil
@@ -1150,6 +1253,8 @@ final class SoftwareRouter: ObservableObject {
         lanAddresses = []
         connectedSince = nil
         if forget { SoftwareRoutePreferences.saveConnectedNodeID(nil) }
+        await finishTraffic(token: token)
+        guard token == generation else { return }
         await xray.stop()
         if wasRunning {
             AppLogger.shared.info("软路由已关闭。主连接未改动", category: .network)
@@ -1158,6 +1263,10 @@ final class SoftwareRouter: ObservableObject {
 
     private func noteUnexpectedExit() {
         guard phase == .connected else { return }
+        trafficTask?.cancel()
+        trafficTask = nil
+        trafficMeter = nil
+        probeHTTPPort = nil
         phase = .failed
         httpPort = nil
         socksPort = nil

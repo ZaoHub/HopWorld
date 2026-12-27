@@ -1,5 +1,6 @@
 import Foundation
 import ServiceManagement
+import AppKit
 import Darwin
 
 @MainActor
@@ -8,6 +9,9 @@ final class ConnectionManager: ObservableObject {
     @Published var isBusy = false
     /// 本次连接的出口确认已经结束。状态可能先变成已连接，此标记仍为 false。
     @Published private(set) var sessionReady = false
+    /// Selected applications whose live public sockets still use the pre-TUN route.
+    @Published private(set) var applicationsWithDirectTraffic: Set<String> = []
+    @Published private(set) var transitionTraffic = ApplicationDirectTraffic.Sample()
     /// 当前故障切换进度文案，例如「第 2/5 个节点…」
     @Published var failoverStatus: String?
     @Published private(set) var nodeQuality: [UUID: AIConnectionQuality] = [:]
@@ -34,12 +38,35 @@ final class ConnectionManager: ObservableObject {
     private let proxyManager = SystemProxyManager()
     private let vpnManager = VPNManager()
     private let applicationProxyManager = ApplicationProxyManager()
+    var applicationProcessMonitor: ApplicationProcessMonitor { applicationProxyManager.processMonitor }
+    let applicationRoutes = ApplicationNodeRoutes()
     private let logger = AppLogger.shared
     private var configURL: URL?
     private let operations = ConnectionOperations()
     private var connectGeneration: Int { operations.generation }
     private var activeSettings: AppSettings?
     private var activeProbePort: Int?
+    @Published private(set) var locationEgress: [PluginEgress] = []
+    // Match only the host's observation ID. Existing location services do not echo new metadata.
+    private(set) var locationTimeZones: [UUID: String] = [:]
+    private var locationProbeEpoch = 0
+    // The local HTTP probe inbound is bound to the active node, independent of domain rules.
+    var locationBrowserProxyPort: Int? {
+        guard effectiveCaptureMode != nil, activeSettings?.routingMode != .direct else { return nil }
+        return activeProbePort
+    }
+    var locationSessionMarker: String { "\(connectGeneration):\(diagnosticSession)" }
+    /// The host resolves opaque plugin references against its own saved application list.
+    var requestedLocationPaths: Set<String> = []
+    let claudePrivacy = ClaudePrivacyController()
+    func selectedPrivacy(for settings: AppSettings) -> ClaudePrivacyRule? {
+        guard settings.connectionCaptureMode == .applications, let policy = claudePrivacy.rule,
+              policy.uid == getuid(), settings.proxyApplications.contains(where: { $0.isBundle && $0.path == policy.path }),
+              ClaudePrivacyController.isClaude(policy.path) else { return nil }
+        return policy
+    }
+    var locationProcessRoutes: ApplicationProxyConfig.ProcessRoutes? { applicationProxyManager.appliedProcessRoutes }
+    func blockApplications(patterns: [String]) { applicationProxyManager.setBlockedPatterns(patterns) }
     @Published private(set) var captureCleanupFailed = false
     /// Called after an established connection is unexpectedly torn down and
     /// capture cleanup has completed, so AppState can choose a fresh candidate.
@@ -56,6 +83,7 @@ final class ConnectionManager: ObservableObject {
     var applicationHealthSettings: AppSettings? { activeSettings }
     private var exitTask: Task<Void, Never>?
     private var metricsTask: Task<Void, Never>?
+    private var directTrafficTask: Task<Void, Never>?
     private var liveLatencyTask: Task<Void, Never>?
     /// Returns `.error` → `.disconnected` after idle so the UI does not stick on「连接异常」.
     private var errorIdleRecoveryTask: Task<Void, Never>?
@@ -65,6 +93,92 @@ final class ConnectionManager: ObservableObject {
     var onExitMetadata: ((UUID, NodeExitMetadata) -> Void)?
     private var lastTrafficSample: (upload: Int64, download: Int64, at: Date)?
     private var trafficBaseline: (upload: Int64, download: Int64)?
+
+    private lazy var subscriptionTrafficStore = PersistenceStore()
+    private(set) lazy var subscriptionTraffic = subscriptionTrafficStore.loadSubscriptionTraffic()
+    private var subscriptionTrafficSession: SubscriptionTrafficSession?
+    private var subscriptionTrafficDirty = false
+    private var subscriptionTrafficLastSave = Date.distantPast
+    var onSubscriptionTrafficWarning: ((SubscriptionTraffic.QuotaWarning) -> Void)?
+
+    var activeTrafficSubscriptionID: UUID? {
+        state.status == .connected ? subscriptionTrafficSession?.subscriptionID : nil
+    }
+
+    var subscriptionTrafficRates: [SubscriptionTrafficSession.RateSample] {
+        subscriptionTrafficSession?.rates ?? []
+    }
+
+    func trafficQuality(for subscriptionID: UUID, now: Date) -> AIConnectionQuality? {
+        guard activeTrafficSubscriptionID == subscriptionID,
+              let settings = activeSettings, settings.routingMode != .direct,
+              let nodeID = state.currentNodeID else { return nil }
+        return (nodeQuality[nodeID] ?? AIConnectionQuality()).freshObservations(settings: settings, now: now)
+    }
+
+    func flushSubscriptionTraffic() async {
+        saveSubscriptionTrafficIfNeeded(force: true)
+        await subscriptionTrafficStore.flush()
+    }
+
+    private func saveSubscriptionTrafficIfNeeded(force: Bool = false, now: Date = Date()) {
+        guard subscriptionTrafficDirty, force || now.timeIntervalSince(subscriptionTrafficLastSave) >= 15 else { return }
+        subscriptionTrafficStore.saveSubscriptionTraffic(subscriptionTraffic)
+        subscriptionTrafficLastSave = now
+        subscriptionTrafficDirty = false
+    }
+
+    private func recordSubscriptionTraffic(_ snapshot: XrayTrafficSnapshot) {
+        guard var session = subscriptionTrafficSession else { return }
+        let now = Date()
+        let quality = trafficQuality(for: session.subscriptionID, now: now)
+        let delta = session.delta(snapshot, at: now, lossRate: quality?.datagrams?.lossRate, jitterMs: quality?.jitterMs)
+        subscriptionTrafficSession = session
+        recordSubscriptionUsage(delta, for: session.subscriptionID, nodeID: session.nodeID, now: now)
+    }
+
+    func recordSubscriptionUsage(_ usage: SubscriptionTraffic.Usage, for id: UUID, nodeID: UUID?, now: Date) {
+        if !usage.bytes.isEmpty || !usage.applications.isEmpty {
+            subscriptionTraffic.record(usage, subscriptionID: id, at: now, nodeID: nodeID)
+            subscriptionTrafficDirty = true
+            checkSubscriptionQuota(for: id, now: now)
+        }
+        saveSubscriptionTrafficIfNeeded(now: now)
+    }
+
+    func setSubscriptionNodeMultipliers(_ updates: [UUID: Int], for id: UUID) {
+        guard !updates.isEmpty else { return }
+        subscriptionTraffic.setMultipliers(updates, for: id)
+        subscriptionTrafficDirty = true
+        saveSubscriptionTrafficIfNeeded(force: true)
+    }
+
+    func setSubscriptionQuota(_ quota: SubscriptionTraffic.Quota?, for id: UUID) {
+        let previous = subscriptionTraffic.quota(for: id)
+        guard previous?.bytes != quota?.bytes || previous?.warningPercent != quota?.warningPercent
+                || previous?.schedule != quota?.schedule else { return }
+        subscriptionTraffic.setQuota(quota, for: id)
+        subscriptionTrafficDirty = true
+        checkSubscriptionQuota(for: id, now: Date())
+        saveSubscriptionTrafficIfNeeded(force: true)
+    }
+
+    private func checkSubscriptionQuota(for id: UUID, now: Date) {
+        if let warning = subscriptionTraffic.takeWarning(for: id, now: now) {
+            saveSubscriptionTrafficIfNeeded(force: true)
+            onSubscriptionTrafficWarning?(warning)
+        }
+    }
+
+    private func finishSubscriptionTraffic() async {
+        guard subscriptionTrafficSession != nil else { return }
+        if await xray.isRunning(),
+           let snapshot = await XrayStatsClient.queryInboundTraffic() {
+            recordSubscriptionTraffic(snapshot)
+        }
+        subscriptionTrafficSession = nil
+        saveSubscriptionTrafficIfNeeded(force: true)
+    }
 
     func bootstrapRestore(settings: AppSettings) async {
         applicationProxyManager.onUnexpectedStop = { [weak self] status in
@@ -170,10 +284,12 @@ final class ConnectionManager: ObservableObject {
                 try Task.checkCancellation()
                 if let nodeID { self.nodeQuality[nodeID] = AIConnectionQuality() }
                 if let latency { self.state.recordLatency(latency) }
+                let locationEpoch = self.locationProbeEpoch
                 let exit = await ExitIPTester.fetch(proxyHost: "127.0.0.1", proxyPort: probePort, timeout: 5, socksPort: nil)
                 try Task.checkCancellation()
+                guard generation == self.connectGeneration, self.state.status == .connected else { return }
                 self.state.recordExitIP(exit.ip, type: exit.networkType)
-                self.recordExitObservation(exit, nodeID: nodeID)
+                self.recordExitObservation(exit, nodeID: nodeID, locationEpoch: locationEpoch)
                 self.state.exitCountry = exit.countryName ?? exit.countryCode
                 self.state.exitCity = exit.city
                 self.state.exitOperator = exit.networkOperator
@@ -232,6 +348,8 @@ final class ConnectionManager: ObservableObject {
 
     private func connectBody(node: ProxyNode, settings: AppSettings, allNodes: [ProxyNode],
                              countryCode: String?, countryName: String?) async throws {
+        let watch = watchTransition(settings: settings, generation: connectGeneration)
+        defer { watch?.cancel() }
         if let previous = activeSettings, previous.connectionCaptureMode != settings.connectionCaptureMode {
             await teardownProxy(settings: previous, restoreSystemProxy: true)
         }
@@ -560,6 +678,7 @@ final class ConnectionManager: ObservableObject {
         state.lastError = nil
         state.resetLatency()
         diagnosticSession = String(UUID().uuidString.prefix(12))
+        invalidateLocationEgress()
         logger.info("连接诊断 session=\(diagnosticSession)；开始尝试；节点标识=\(node.id.uuidString.prefix(8))", category: .network)
         // 连接过程中立刻绑定节点，列表可显示「连接中」。
         state.currentNodeID = node.id
@@ -609,6 +728,7 @@ final class ConnectionManager: ObservableObject {
         guard await applicationProxyManager.stop() else {
             throw ApplicationProxyError.failed("旧的 TUN 尚未确认停止，已中止切换。")
         }
+        await applicationRoutes.stop()
         if settings.connectionCaptureMode == .applications {
             guard !settings.proxyApplications.isEmpty else {
                 throw ApplicationProxyError.invalid("请在「路由 → 仅指定应用」中添加应用。")
@@ -641,10 +761,28 @@ final class ConnectionManager: ObservableObject {
         )
 
         let applicationMode = settings.connectionCaptureMode.usesTun
-        let probeReservation = try LocalTestPorts(count: applicationMode ? 3 : 2)
+        let locationPaths = settings.connectionCaptureMode == .applications
+            ? requestedLocationPaths.intersection(settings.proxyApplications.map(\.path)) : []
+        let privacy = selectedPrivacy(for: settings)
+        let trafficApplications: [ApplicationTrafficIdentity]
+        if settings.connectionCaptureMode == .applications {
+            // Keep the same identity for routing and traffic attribution, including
+            // Safari's shared WebKit account and nodes without subscriptions.
+            let selected = Set(settings.proxyApplications.map(\.pathRegex))
+            trafficApplications = ApplicationTrafficIdentity.forCaptureMode(.applications, configured: settings.proxyApplications)
+                .filter { selected.contains($0.pathRegex) }
+        } else if applicationMode && node.subscriptionID != nil {
+            trafficApplications = ApplicationTrafficIdentity.forCaptureMode(settings.connectionCaptureMode, configured: settings.proxyApplications)
+        } else {
+            trafficApplications = []
+        }
+        let standardPortCount = applicationMode ? 3 : 2
+        let tracksSubscriptionTraffic = node.subscriptionID != nil
+        let probeReservation = try LocalTestPorts(count: standardPortCount + (tracksSubscriptionTraffic ? 1 : 0))
         let probePort = probeReservation.ports[0]
         let qualityPort = probeReservation.ports[1]
         let applicationPort = applicationMode ? probeReservation.ports[2] : nil
+        let meterPort = tracksSubscriptionTraffic ? probeReservation.ports[standardPortCount] : nil
         let applicationPassword = UUID().uuidString + UUID().uuidString
 
         let config = try XrayConfigBuilder.build(
@@ -654,7 +792,9 @@ final class ConnectionManager: ObservableObject {
             routingRules: settings.routingRules,
             probePort: probePort,
             applicationProxy: applicationPort.map { (port: $0, password: applicationPassword) },
-            qualityProxy: (port: qualityPort, password: applicationPassword)
+            qualityProxy: (port: qualityPort, password: applicationPassword),
+            subscriptionTrafficProxy: meterPort.map { (port: $0, password: applicationPassword) },
+            applicationTrafficUsers: trafficApplications.map(\.user)
         )
 
         let dir = try XrayProcessManager.configDirectory()
@@ -669,8 +809,11 @@ final class ConnectionManager: ObservableObject {
             try Task.checkCancellation()
             guard generation == connectGeneration else { throw ConnectionError.cancelled }
             logger.debug("Xray 核心已就绪，正在启动进程", category: .xray)
+            await finishSubscriptionTraffic()
+            try Task.checkCancellation()
+            guard generation == connectGeneration else { throw ConnectionError.cancelled }
             probeReservation.release()
-            try await xray.start(configURL: file)
+            try await xray.start(configURL: file, activeNode: settings.routingMode == .direct ? nil : hydrated)
             try Task.checkCancellation()
         } catch let error as XrayProcessError {
             logger.debug("Xray 启动失败：\(error.localizedDescription)", category: .xray)
@@ -680,8 +823,10 @@ final class ConnectionManager: ObservableObject {
             throw error
         }
 
+        var endpoints = [(settings.httpHost, settings.httpPort), (settings.socksHost, settings.socksPort), ("127.0.0.1", probePort)]
+        if let meterPort { endpoints.append(("127.0.0.1", meterPort)) }
         let ready = await waitForLocalProxy(
-            endpoints: [(settings.httpHost, settings.httpPort), (settings.socksHost, settings.socksPort), ("127.0.0.1", probePort)],
+            endpoints: endpoints,
             timeout: 3,
             generation: generation
         )
@@ -732,10 +877,21 @@ final class ConnectionManager: ObservableObject {
                 // unrelated third-party system proxy configuration here.
                 try await proxyManager.restoreFromBackup()
                 try await proxyManager.requireDirectSystemSettings()
+                try applicationRoutes.prepare(settings: settings, identities: trafficApplications, binary: binary,
+                    mainEndpoint: .init(port: applicationPort, password: applicationPassword), mainProbePort: probePort)
+                applicationRoutes.onUsage = { [weak self] usage, subscription, id, date in
+                    self?.recordSubscriptionUsage(usage, for: subscription, nodeID: id, now: date)
+                }
                 try await applicationProxyManager.start(applications: settings.proxyApplications,
                     socksPort: applicationPort, password: applicationPassword, xrayBinary: binary,
-                    captureAll: settings.connectionCaptureMode == .globalTun, bootstrapDomains: [node.server],
-                    additionalBypassExecutables: await xray.connectionCoreExecutables())
+                    captureAll: settings.connectionCaptureMode == .globalTun,
+                    bootstrapDomains: [node.server] + applicationRoutes.bootstrapDomains,
+                    additionalBypassExecutables: await xray.connectionCoreExecutables() + applicationRoutes.bridgePaths,
+                    applicationEndpoints: applicationRoutes.endpoints,
+                    trafficApplications: trafficApplications, locationPaths: locationPaths,
+                    claudePrivacy: privacy,
+                    isolatesDNS: settings.connectionCaptureMode == .applications && settings.isolatesApplicationDNS == true,
+                    webRTC: settings.webRTCForConnection)
             case .systemProxy:
                 try await proxyManager.enableSystemProxy(
                     httpHost: settings.httpHost,
@@ -790,22 +946,30 @@ final class ConnectionManager: ObservableObject {
             nodeQuality[node.id] = AIConnectionQuality()
             qualityContexts[node.id] = qualityContext
         }
-        logger.info("连接诊断 session=\(diagnosticSession)；IPv4/IPv6 同路由；DNS=\(settings.connectionCaptureMode.usesTun ? "TUN 经节点解析系统 DNS（节点引导除外）" : "代理内 DNS 跟随路由；系统 DNS 由 macOS 管理")；TLS 解密=关闭；本地空闲上限=3600s", category: .network)
+        let capturesDNS = applicationMode && applicationProxyManager.appliedProcessRoutes?.capturesDNS == true
+        let dnsStatus = applicationProxyManager.appliedProcessRoutes?.isolatesDNS == true ? "各应用的节点分别解析" : capturesDNS ? "TUN 经节点解析系统 DNS（节点引导除外）" : "系统 DNS 由 macOS 管理"
+        logger.info("连接诊断 session=\(diagnosticSession)；IPv4/IPv6 同路由；DNS=\(dnsStatus)；TLS 解密=关闭；本地空闲上限=3600s", category: .network)
 
         logger.info("连接成功：\(settings.nodeDisplayTitle(node))，总耗时=\(Int(Date().timeIntervalSince(startedAt) * 1000)) ms，验证延迟=\(state.latency.map { "\($0) ms" } ?? "未知")", category: .network)
         failoverStatus = nil
 
         activeProbePort = probePort
+        applicationRoutes.activate(mainNode: node.id)
         activeQualityProxy = (port: qualityPort, password: applicationPassword)
+        subscriptionTrafficSession = node.subscriptionID.map {
+            SubscriptionTrafficSession(subscriptionID: $0, applications: trafficApplications, nodeID: node.id)
+        }
         startMetrics(generation: generation)
         startLiveLatency(generation: generation, probePort: probePort, settings: settings)
         startAutomaticQuality(nodeID: node.id, generation: generation)
 
         let exitWait = AppSettings.normalizedMissingExitIPTimeout(settings.missingExitIPTimeoutSeconds)
+        let locationEpoch = locationProbeEpoch
         if exitWait > 0, settings.routingMode != .direct {
             // The deadline starts only after the session is connected.
             logger.debug("连接已成功，开始等待出口 IP，时限=\(exitWait) 秒", category: .network)
-            let exit = await exitIPBeforeDeadline(probePort: probePort, seconds: exitWait)
+            let exit = await ExitIPTester.verifiedExit(proxyHost: "127.0.0.1", proxyPort: probePort,
+                                                       timeout: TimeInterval(exitWait))
             try Task.checkCancellation()
             guard generation == connectGeneration else { throw ConnectionError.cancelled }
             guard let exit, exit.ip != nil else {
@@ -813,7 +977,16 @@ final class ConnectionManager: ObservableObject {
                 await teardownProxy(settings: settings, restoreSystemProxy: false)
                 throw ConnectionError.verifyFailed("无出口 IP（\(exitWait) 秒）")
             }
-            applyExitResult(exit, node: node, settings: settings, generation: generation)
+            applyExitResult(exit, node: node, settings: settings, generation: generation, locationEpoch: locationEpoch)
+            if exit.networkType == nil {
+                exitTask = Task { @MainActor [weak self] in
+                    let detail = await ExitIPTester.enriched(exit, proxyHost: "127.0.0.1", proxyPort: probePort)
+                    guard let self, !Task.isCancelled, detail != exit, self.state.exitIP == exit.ip,
+                          self.locationProbeEpoch == locationEpoch else { return }
+                    self.applyExitResult(detail, node: node, settings: settings, generation: generation,
+                                         locationEpoch: locationEpoch, enrichment: true)
+                }
+            }
         } else {
             if exitWait > 0 {
                 logger.debug("直连模式跳过无出口 IP 时限", category: .network)
@@ -826,45 +999,21 @@ final class ConnectionManager: ObservableObject {
                     socksPort: nil
                 )
                 guard !Task.isCancelled else { return }
-                self.applyExitResult(exit, node: node, settings: settings, generation: generation)
+                self.applyExitResult(exit, node: node, settings: settings, generation: generation, locationEpoch: locationEpoch)
             }
         }
         guard generation == connectGeneration, state.status == .connected else { return }
         sessionReady = true
+        startDirectTrafficWatch(generation: generation, applications: settings.proxyApplications,
+                                enabled: settings.connectionCaptureMode == .applications)
     }
 
-    /// Looks up an exit IP for `seconds` measured by the caller. Empty results are retried until that deadline.
-    private func exitIPBeforeDeadline(probePort: Int, seconds: Int) async -> ExitIPTester.ExitInfo? {
-        await withTaskGroup(of: ExitIPTester.ExitInfo?.self) { group in
-            group.addTask {
-                let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-                while !Task.isCancelled, Date() < deadline {
-                    let remaining = deadline.timeIntervalSinceNow
-                    guard remaining > 0 else { return nil }
-                    let info = await ExitIPTester.fetch(
-                        proxyHost: "127.0.0.1",
-                        proxyPort: probePort,
-                        timeout: min(6, max(1, remaining)),
-                        socksPort: nil
-                    )
-                    if info.ip != nil { return info }
-                }
-                return nil
-            }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
-                return nil
-            }
-            let found = await group.next() ?? nil
-            group.cancelAll()
-            return found ?? nil
-        }
-    }
-
-    private func applyExitResult(_ exit: ExitIPTester.ExitInfo, node: ProxyNode, settings: AppSettings, generation: Int) {
-        guard generation == connectGeneration, state.currentNodeID == node.id, state.status == .connected else { return }
+    private func applyExitResult(_ exit: ExitIPTester.ExitInfo, node: ProxyNode, settings: AppSettings,
+                                 generation: Int, locationEpoch: Int, enrichment: Bool = false) {
+        guard generation == connectGeneration, state.currentNodeID == node.id, state.status == .connected,
+              locationEpoch == locationProbeEpoch else { return }
         state.recordExitIP(exit.ip, type: exit.networkType)
-        recordExitObservation(exit, nodeID: node.id)
+        recordExitObservation(exit, nodeID: node.id, locationEpoch: locationEpoch, enrichment: enrichment)
         state.exitCountry = exit.countryName ?? exit.countryCode
         state.exitCity = exit.city
         state.exitOperator = exit.networkOperator
@@ -909,9 +1058,16 @@ final class ConnectionManager: ObservableObject {
             while !Task.isCancelled {
                 guard generation == self.connectGeneration, self.state.status == .connected else { break }
 
+                let trafficEpoch = self.applicationRoutes.egressEpoch
+                let queryStarted = ContinuousClock.now
                 if let snap = await XrayStatsClient.queryInboundTraffic(binaryURL: binary) {
                     guard !Task.isCancelled, generation == self.connectGeneration, self.state.status == .connected else { break }
-                    self.applyTrafficSnapshot(snap)
+                    self.applicationRoutes.recordMainTraffic(snap, epoch: trafficEpoch, queryStarted: queryStarted)
+                    var total = snap
+                    total.uploadBytes += self.applicationRoutes.totalBytes.upload
+                    total.downloadBytes += self.applicationRoutes.totalBytes.download
+                    self.applyTrafficSnapshot(total)
+                    self.recordSubscriptionTraffic(snap)
                 }
 
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -935,11 +1091,14 @@ final class ConnectionManager: ObservableObject {
                 let configuredTimeout = self.activeSettings?.connectTimeoutSeconds ?? settings.connectTimeoutSeconds
                 let sampleTimeout = consecutiveFailures > 0
                     ? max(15, ConnectionPatiencePolicy.initialTimeout(configured: configuredTimeout)) : 3
+                let probeEpoch = self.applicationRoutes.egressEpoch
                 let outcome = await ProxyHTTPTester.diagnoseHTTPS(
                     url: url, httpProxyHost: "127.0.0.1", httpProxyPort: probePort, timeout: sampleTimeout)
 
                 guard !Task.isCancelled, generation == self.connectGeneration,
                       self.state.status == .connected else { return }
+                guard probeEpoch == self.applicationRoutes.egressEpoch else { continue }
+                self.applicationRoutes.recordMainLatency(outcome.latency, epoch: probeEpoch, host: url.host)
                 self.state.recordLatency(outcome.latency)
                 if let nodeID = self.state.currentNodeID, settings.routingMode != .direct {
                     self.nodeQuality[nodeID, default: AIConnectionQuality()].record(latencyMs: outcome.latency,
@@ -956,12 +1115,14 @@ final class ConnectionManager: ObservableObject {
                 }
                 self.onLiveLatencySample?()
                 sampleCount += 1
-                if sampleCount.isMultiple(of: 12) {
+                if sampleCount.isMultiple(of: 12) || (sampleCount.isMultiple(of: 2) && self.locationEgress.isEmpty && settings.connectionCaptureMode == .applications) {
+                    let locationEpoch = self.locationProbeEpoch
                     let exit = await ExitIPTester.fetch(proxyHost: "127.0.0.1", proxyPort: probePort,
                                                         timeout: 5, socksPort: nil)
                     guard !Task.isCancelled, generation == self.connectGeneration,
                           self.state.status == .connected else { return }
-                    self.recordExitObservation(exit, nodeID: self.state.currentNodeID)
+                    guard locationEpoch == self.locationProbeEpoch else { continue }
+                    self.recordExitObservation(exit, nodeID: self.state.currentNodeID, locationEpoch: locationEpoch)
                     if let ip = exit.ip {
                         self.state.recordExitIP(ip, type: exit.networkType)
                         self.state.exitCountry = exit.countryName ?? exit.countryCode
@@ -974,9 +1135,28 @@ final class ConnectionManager: ObservableObject {
         }
     }
 
-    private func recordExitObservation(_ exit: ExitIPTester.ExitInfo, nodeID: UUID?) {
-        guard let nodeID, let ip = exit.ip else { return }
+    func invalidateLocationEgress() {
+        locationProbeEpoch += 1
+        locationTimeZones.removeAll()
+        if !locationEgress.isEmpty { locationEgress = [] }
+        applicationRoutes.invalidateEgress()
+    }
+
+    private func recordExitObservation(_ exit: ExitIPTester.ExitInfo, nodeID: UUID?, locationEpoch: Int,
+                                       enrichment: Bool = false) {
+        guard let nodeID else { return }
+        if locationEpoch == locationProbeEpoch, let ip = exit.ip, let family = LocationRouteEvidence.family(of: ip) {
+            let observation = PluginEgress(ip: ip, family: family, country: exit.countryName ?? exit.countryCode,
+                                           city: exit.city, observedAt: .now, region: exit.region,
+                                           latitude: exit.latitude, longitude: exit.longitude, countryCode: exit.countryCode)
+            let retained = locationEgress.filter { $0.family != family }
+            locationTimeZones = locationTimeZones.filter { id, _ in retained.contains { $0.id == id } }
+            locationTimeZones[observation.id] = exit.timeZoneID
+            locationEgress = retained + [observation]
+        }
+        guard let ip = exit.ip else { return }
         if let metadata = exit.nodeMetadata { onExitMetadata?(nodeID, metadata) }
+        guard !enrichment else { return }
         let identifier = LogRedactor.addressIdentifier(ip)
         if nodeQuality[nodeID, default: AIConnectionQuality()].recordExit(identifier: identifier) {
             logger.warning("连接诊断 session=\(diagnosticSession)；同节点观测到出口变化；新出口=\(identifier)；可能由出口池或网络变化造成，不能单独确定服务商故障", category: .network)
@@ -1034,6 +1214,23 @@ final class ConnectionManager: ObservableObject {
         activeSettings?.connectTimeoutSeconds = min(99, max(1, seconds))
     }
 
+    func canChangeApplicationNode(_ policy: ApplicationNodePolicy, for path: String) -> Bool {
+        guard effectiveCaptureMode == .applications, !isBusy, policy.selection != .main,
+              let routes = locationProcessRoutes, applicationRoutes.statuses[path] != nil else { return false }
+        // DNS interception pins bootstrap rules to the node domains known at TUN startup.
+        return !routes.capturesDNS || routes.isolatesDNS || applicationRoutes.canResolve(policy, for: path)
+    }
+
+    func changeApplicationNode(_ policy: ApplicationNodePolicy, for path: String) throws {
+        guard canChangeApplicationNode(policy, for: path) else {
+            throw ApplicationProxyError.invalid("接管状态已变化，请重新确认节点设置。")
+        }
+        try applicationRoutes.changePolicy(policy, for: path)
+        var policies = activeSettings?.applicationNodePolicies ?? [:]
+        policies[path] = policy
+        activeSettings?.applicationNodePolicies = policies
+    }
+
     func updateQualityResultTTL(_ minutes: Int) {
         activeSettings?.testResultTTLMinutes = minutes
     }
@@ -1041,13 +1238,16 @@ final class ConnectionManager: ObservableObject {
     func checkCodexInviteEligibility() async -> CodexInviteCheckResult? {
         guard await LabUtilityProcess.allowInternet(userInitiated: false) else { return nil }
         guard state.status == .connected, !isBusy, let settings = activeSettings else { return nil }
-        guard settings.routingMode != .direct, let probePort = activeProbePort else { return .unavailable }
+        guard settings.routingMode != .direct,
+              let probePort = applicationRoutes.probePort(for: .codex, main: activeProbePort) else { return .unavailable }
         let generation = connectGeneration
         let nodeID = state.currentNodeID
+        let routeStarted = applicationRoutes.startedAt(for: .codex)
         let result = await CodexInviteEligibilityProbe.check(
             httpProxyPort: probePort,
             timeout: TimeInterval(min(10, max(1, settings.appProbeTimeoutSeconds))))
         guard !Task.isCancelled, generation == connectGeneration, state.status == .connected,
+              routeStarted == applicationRoutes.startedAt(for: .codex),
               state.currentNodeID == nodeID, !isBusy else { return nil }
         return result
     }
@@ -1057,18 +1257,21 @@ final class ConnectionManager: ObservableObject {
     }
 
     /// Anthropic 对不支持的出口地区返回 403；其他 HTTP 响应（如未带密钥的 401）表示 Claude 模型可加载。
-    func checkClaudeModelAccess(extendedWait: Bool = false) async -> ClaudeModelAccess? {
+    func checkClaudeModelAccess(application: HealthApplication = .claude, extendedWait: Bool = false) async -> ClaudeModelAccess? {
         let timeout = extendedWait ? max(15, ConnectionPatiencePolicy.initialTimeout(
             configured: activeSettings?.connectTimeoutSeconds ?? 15)) : nil
-        guard let outcome = await diagnoseThroughProxy(URL(string: "https://api.anthropic.com/v1/models")!, timeout: timeout) else { return nil }
+        guard let outcome = await diagnoseThroughProxy(URL(string: "https://api.anthropic.com/v1/models")!, timeout: timeout, application: application) else { return nil }
         guard outcome.latency != nil, let status = outcome.statusCode else { return .unreachable }
         return status == 403 ? .regionBlocked : .available
     }
 
-    private func diagnoseThroughProxy(_ url: URL, timeout: TimeInterval? = nil) async -> ProxyHTTPTester.HTTPSOutcome? {
+    private func diagnoseThroughProxy(_ url: URL, timeout: TimeInterval? = nil, application: HealthApplication? = nil) async -> ProxyHTTPTester.HTTPSOutcome? {
         guard await LabUtilityProcess.allowInternet(userInitiated: false) else { return nil }
         guard state.status == .connected, !isBusy, let settings = activeSettings,
-              settings.routingMode != .direct, let probePort = activeProbePort else { return nil }
+              settings.routingMode != .direct else { return nil }
+        let port = application.map { applicationRoutes.probePort(for: $0, main: activeProbePort) } ?? activeProbePort
+        guard let probePort = port else { return nil }
+        let routeStarted = application.flatMap { applicationRoutes.startedAt(for: $0) }
         let generation = connectGeneration
         let nodeID = state.currentNodeID
         let outcome = await ProxyHTTPTester.diagnoseHTTPS(
@@ -1077,6 +1280,7 @@ final class ConnectionManager: ObservableObject {
             timeout: timeout ?? TimeInterval(min(10, max(1, settings.appProbeTimeoutSeconds))),
             acceptAnyHTTPResponse: true, followRedirects: false)
         guard !Task.isCancelled, generation == connectGeneration, state.status == .connected,
+              routeStarted == application.flatMap({ applicationRoutes.startedAt(for: $0) }),
               state.currentNodeID == nodeID, !isBusy else { return nil }
         return outcome
     }
@@ -1230,8 +1434,60 @@ final class ConnectionManager: ObservableObject {
         liveLatencyTask = nil
         metricsTask?.cancel()
         metricsTask = nil
+        directTrafficTask?.cancel()
+        directTrafficTask = nil
+        applicationsWithDirectTraffic = []
         lastTrafficSample = nil
         trafficBaseline = nil
+    }
+
+    /// Keep evidence of short direct connections across stopMetrics() and failover
+    /// attempts. One sample per half second, restricted to opted-in apps.
+    private func watchTransition(settings: AppSettings, generation: Int) -> Task<Void, Never>? {
+        transitionTraffic = .init()
+        let protection = settings.webRTCForConnection
+        var watched = settings.proxyApplications.filter { protection.mode(for: $0.path) != .off }
+        if settings.connectionCaptureMode == .globalTun, protection.mode != .off {
+            let browsers = FixedLocationPosition.browserIDs + ["org.mozilla.firefox"]
+            for identifier in browsers {
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+                   let app = try? ProxyApplication(url: url), !watched.contains(app) { watched.append(app) }
+            }
+        }
+        guard !watched.isEmpty else { return nil }
+        return Task { @MainActor [weak self, watched] in
+            while !Task.isCancelled, self?.connectGeneration == generation, self?.state.status == .connecting {
+                let sample = await Task.detached(priority: .utility) {
+                    ApplicationDirectTraffic.sample(applications: watched, includeWebKit: true)
+                }.value
+                guard let self, !Task.isCancelled, self.connectGeneration == generation else { return }
+                var combined = self.transitionTraffic
+                combined.direct.formUnion(sample.direct)
+                combined.inspected.formUnion(sample.inspected)
+                if combined != self.transitionTraffic { self.transitionTraffic = combined }
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
+    }
+
+    private func startDirectTrafficWatch(generation: Int, applications: [ProxyApplication], enabled: Bool) {
+        directTrafficTask?.cancel()
+        guard enabled, !applications.isEmpty else {
+            applicationsWithDirectTraffic = []
+            return
+        }
+        let webKit = locationProcessRoutes?.protectedSafariPattern != nil
+        directTrafficTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                let leaked = await Task.detached(priority: .utility) {
+                    ApplicationDirectTraffic.sample(applications: applications, includeWebKit: webKit).direct
+                }.value
+                guard let self, !Task.isCancelled, generation == self.connectGeneration,
+                      self.state.status == .connected else { return }
+                if self.applicationsWithDirectTraffic != leaked { self.applicationsWithDirectTraffic = leaked }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     private func applyTrafficSnapshot(_ snap: XrayTrafficSnapshot) {
@@ -1312,6 +1568,7 @@ final class ConnectionManager: ObservableObject {
 
 
     private func teardownProxy(settings: AppSettings, restoreSystemProxy: Bool) async {
+        invalidateLocationEgress()
         cancelQualityTest()
         activeQualityProxy = nil
         activeProbePort = nil
@@ -1319,12 +1576,14 @@ final class ConnectionManager: ObservableObject {
         exitTask = nil
         stopMetrics()
         captureCleanupFailed = !(await applicationProxyManager.stop())
+        await applicationRoutes.stop()
         if captureCleanupFailed {
             logger.error("TUN 停止尚未确认，监护程序将继续按失效心跳清理。", category: .network)
         }
         if settings.connectionCaptureMode == .systemVPN {
             await vpnManager.stop()
         }
+        await finishSubscriptionTraffic()
         await xray.stop()
         guard restoreSystemProxy else { return }
 

@@ -3,7 +3,7 @@
 from check_app_probe_batches import app, declaration, fixture, root, run_checks
 
 fixture = fixture[:fixture.index("@main struct Check")]
-fixture = fixture.replace('case untested, testing, fast, unavailable',
+fixture = fixture.replace('case untested, testing, fast, unavailable, failed',
                           'case untested, testing, ultraFast, fast, fairlyFast, fairlySlow, slow, ultraSlow, failed, unavailable')
 fixture = fixture.replace('var fingerprint = "initial"', '''var fingerprint = "initial"
     var nodeFingerprint: String?
@@ -13,15 +13,7 @@ fixture = fixture.replace('var appProbeTimeoutSeconds = 1', '''var appProbeTimeo
     var defaultUpdateMode = SubscriptionUpdateMode.smartMerge''')
 fixture = fixture.replace('var status = Phase.idle', 'var status = Phase.idle; var currentNodeID: UUID?')
 fixture = fixture.replace('var calls: [UUID] = []', '''var calls: [UUID] = []
-    var runs: [[UUID]] = []
-    var onSubscriptionGroupStarting: ((Set<UUID>) -> Void)?
-    var needsXrayInstall = false''')
-fixture = fixture.replace('enum CountryResolver { static func effectiveCode(for node: ProxyNode) -> String { "US" } }',
-                          '''enum CountryResolver { static func effectiveCode(for node: ProxyNode) -> String { "US" } }
-enum XrayInstaller { static let missingCoreShortGuidance = "missing core" }
-enum TestTargetStatus { case all, available, untested, unavailable, failed }''')
-fixture = fixture.replace('let testScope: NodeListFilter.Source',
-                          'let testScope: NodeListFilter.Source\n    var testTargetStatus = TestTargetStatus.all')
+    var runs: [[UUID]] = []''')
 fixture = fixture.replace('sessionNodeIDs = Set(nodes.map(\\.id))', r'''sessionNodeIDs = Set(nodes.map(\.id))
         runs.append(nodes.map(\.id))''')
 fixture = fixture.replace('var isTerminating = false', '''var isTerminating = false
@@ -44,12 +36,15 @@ fixture = fixture.replace('var isTerminating = false', '''var isTerminating = fa
     func warnUnsavedIfLibraryLocked() {}
     func focusNodeList(source: NodeListFilter.Source, nodeID: UUID?, openDetail: Bool) {}
     func revealNode(_ id: UUID) {}
-    func subscription(for id: UUID) -> Subscription? { subscriptions.first { $0.id == id } }
+    var scheduledTestRunning = false
+    var rankingSubscriptions = Set<UUID>()
+    func maintainApplicationRankings(now: Date) {}
+    func scheduledTestIsDue(now: Date) -> Bool { false }
+    func subscriptionsRefreshedBeforeScheduledTest() -> [UUID] { [] }
+    func runSoftwareRouteScheduleIfDue(now: Date) async {}
+    func runSoftwareRouteLatencyFailoverIfNeeded() async {}
     func runScheduledTestIfDue(now: Date) async {}
     func extendUnavailableClockSkippedByAvailableOnlyTests(now: Date) {}
-    func cleanupAutoUnavailableNodes() {}
-    func requireInternet(userInitiated: Bool) async -> Bool { true }
-    func orderTargetsBySubscription(_ targets: [ProxyNode]) -> [ProxyNode] { targets }
     func markPendingConfigUpdates(subscriptionID: UUID, previousDigests: [UUID: String]) {}
     func refreshShareLinkParams(_ node: inout ProxyNode, from incoming: ProxyNode) -> Bool { false }
     func settle(expectedRuns: Int) async {
@@ -71,6 +66,15 @@ fixture = fixture.replace('__IMPORT_METHODS__', '\n'.join(declaration(app, signa
     'func removeDuplicateNodes(', 'private func duplicateKeepScore(',
 ]))
 fixture += r'''
+enum ExchangeNode { static let sourceName = "Exchange" }
+struct SubscriptionTraffic {
+    struct Quota { var bytes: Int64; var warningPercent: Int?; var reset: Date? }
+    func quota(for id: UUID) -> Quota? { nil }
+}
+extension Connection {
+    var subscriptionTraffic: SubscriptionTraffic { SubscriptionTraffic() }
+    func setSubscriptionQuota(_ quota: SubscriptionTraffic.Quota, for id: UUID) {}
+}
 struct ParsedLinks {
     var validNodes: [ProxyNode]
     var invalidCount: Int
@@ -111,6 +115,9 @@ __IMPORT_SHARE_LINKS__
         return (updated, success ? nodes : existingNodes, SubscriptionUpdateLog(subscriptionID: sub.id,
             requestedURL: sub.originalURL, httpStatus: proposedNodes == nil ? 304 : 200, success: success))
     }
+}
+extension NodeFingerprint {
+    static func identityKey(from node: ProxyNode, mergeByName: Bool) -> String { node.name.lowercased() }
 }
 enum SubscriptionMerger {
 __DEDUPLICATE__
@@ -310,6 +317,17 @@ extension CountryResolver { static func applyNameHeuristics(to node: inout Proxy
         try! await Task.sleep(nanoseconds: 10_000_000)
         check(changedManually.testManager.runs.isEmpty && changedManually.subscriptionTestPromptIDs == [sub.id], "manual update with new nodes only prompts, even with update testing on")
 
+        let independent = AppState()
+        independent.subscriptions = [sub]
+        independent.settings.hasAutomaticApplicationRoutes = true
+        let added = node("new-independent", sub: sub)
+        independent.subscriptionManager.proposedNodes = [added]
+        await independent.refreshSubscription(sub.id)
+        await independent.settle(expectedRuns: 1)
+        check(independent.testManager.runs == [[added.id]] && independent.subscriptionTestPromptIDs.isEmpty,
+              "independent update tests new nodes once without a duplicate manual prompt")
+        check(independent.rankingSubscriptions == [sub.id], "queue the changed subscription for ranking maintenance")
+
         let scoped = AppState()
         scoped.subscriptions = [sub]
         let active = node("active", sub: sub)
@@ -374,6 +392,17 @@ extension CountryResolver { static func applyNameHeuristics(to node: inout Proxy
         let fasterCopy = node("quality-duplicate")
         qualityKeeper.nodes = [slowerCopy, fasterCopy]
         check(qualityKeeper.removeDuplicateNodes() == 1 && qualityKeeper.nodes[0].id == fasterCopy.id, "enabled non-current copies still prefer the better measured result")
+        let namedKeeper = AppState()
+        var namedSub = Subscription(name: "aliases", originalURL: "https://fixture.invalid")
+        namedSub.mergeByName = true
+        var namedA = node("one", sub: namedSub), namedB = node("two", sub: namedSub)
+        namedA.nodeFingerprint = "shared"
+        namedB.nodeFingerprint = "shared"
+        namedKeeper.subscriptions = [namedSub]
+        namedKeeper.nodes = [namedA, namedB]
+        check(namedKeeper.removeDuplicateNodes(automatic: true) == 0 && namedKeeper.nodes.count == 2, "automatic dedup preserves provider aliases")
+        check(namedKeeper.removeDuplicateNodes() == 1 && namedKeeper.nodes.count == 1, "manual fingerprint cleanup remains available")
+
         let cachedKeeper = AppState()
         var cachedFirst = node("cached-first"); cachedFirst.nodeFingerprint = "cached-connection"
         var cachedSecond = node("cached-second"); cachedSecond.nodeFingerprint = "cached-connection"
@@ -594,6 +623,8 @@ extension CountryResolver { static func applyNameHeuristics(to node: inout Proxy
 '''
 fixture = fixture.replace('__IMPORT_SHARE_LINKS__', declaration(
     (root / 'HopWorld/Services/Subscription/SubscriptionManager.swift').read_text(), 'func importShareLinks('))
-fixture = fixture.replace('__DEDUPLICATE__', declaration(
-    (root / 'HopWorld/Services/Subscription/SubscriptionMerger.swift').read_text(), 'static func deduplicate('))
+merger = (root / 'HopWorld/Services/Subscription/SubscriptionMerger.swift').read_text()
+fixture = fixture.replace('__DEDUPLICATE__', '\n'.join(declaration(merger, signature) for signature in [
+    'static func deduplicate(', 'static func mergeKey(', 'private static func fingerprint(', 'private static func identityKey('
+]))
 run_checks(fixture)

@@ -150,6 +150,32 @@ final class ConnectionReliabilityTests: XCTestCase {
         XCTAssertEqual(result.status, 0, String(decoding: result.output, as: UTF8.self))
     }
 
+    func testMeteredLanForwardKeepsStatsAndProbeOffTheLAN() async throws {
+        let node = ProxyNode(name: "LAN", protocolType: .vless, server: "127.0.0.1", port: 443,
+                             uuid: "11111111-1111-4111-8111-111111111111")
+        let config = try XrayConfigBuilder.buildLanForward(node: node, httpPort: 17_890, socksPort: 17_891,
+            meter: (30_001, "fixture", 30_002, 30_003))
+        let inbounds = try XCTUnwrap(config["inbounds"] as? [[String: Any]])
+        XCTAssertEqual(Set(inbounds.filter { $0["listen"] as? String == "0.0.0.0" }.compactMap { $0["port"] as? Int }),
+                       [17_890, 17_891])
+        XCTAssertEqual(Set(inbounds.filter { $0["listen"] as? String == "127.0.0.1" }.compactMap { $0["port"] as? Int }),
+                       [30_001, 30_002, 30_003])
+        let routing = try XCTUnwrap(config["routing"] as? [String: Any])
+        let rules = try XCTUnwrap(routing["rules"] as? [[String: Any]])
+        XCTAssertEqual(rules.first { $0["inboundTag"] as? [String] == ["probe-in"] }?["outboundTag"] as? String, "proxy-node")
+        XCTAssertEqual(rules.first { $0["inboundTag"] as? [String] == ["subscription-traffic-in"] }?["outboundTag"] as? String, "proxy-node")
+        XCTAssertEqual(rules.last?["outboundTag"] as? String, "proxy")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        if let binary = try CoreValidationFixture.copyXray(to: directory) {
+            let file = directory.appendingPathComponent("metered-lan.json")
+            try XrayConfigBuilder.writeJSON(config, to: file)
+            let valid = try await XrayValidator.validateConfigFile(at: file, xrayURL: binary)
+            XCTAssertTrue(valid)
+        }
+    }
+
     func testSoftwareRouteProbeFollowsTheSelectedTargets() {
         let google = [AppProbeTarget.google]
         let both = [AppProbeTarget.google, AppProbeTarget.tiktok]
@@ -304,6 +330,9 @@ final class ConnectionReliabilityTests: XCTestCase {
         XCTAssertTrue(LanForwardPorts.isOrphanSessionCore(command: "/tmp/xray -config /tmp/HopWorld-runtime-ABC/xray.json"))
         XCTAssertFalse(LanForwardPorts.isOrphanSessionCore(command: "/Applications/HopWorld.app/Contents/MacOS/HopWorld"))
         XCTAssertFalse(LanForwardPorts.isOrphanSessionCore(command: "/usr/local/bin/xray run -config /tmp/other.json"))
+        XCTAssertTrue(LanForwardPorts.isOrphanSessionCore(command: "/usr/local/bin/xray run -config /tmp/HopWorld-runtime-ABC/lan-abc.json"))
+        XCTAssertFalse(LanForwardPorts.isOrphanSessionCore(command: "/usr/local/bin/xray run -config /tmp/lan-abc.json"))
+        XCTAssertFalse(LanForwardPorts.isOrphanSessionCore(command: "/bin/cat /tmp/HopWorld-runtime-ABC/lan-abc.json"))
         let parents: [Int32: Int32] = [10: 1, 20: 10, 30: 20, 40: 1]
         XCTAssertTrue(LanForwardPorts.belongsToProcessTree(pid: 10, root: 10, parents: parents))
         XCTAssertTrue(LanForwardPorts.belongsToProcessTree(pid: 30, root: 10, parents: parents))
@@ -312,17 +341,232 @@ final class ConnectionReliabilityTests: XCTestCase {
 
     func testLanForwardPortsStayOn17890() throws {
         XCTAssertThrowsError(try LanForwardPorts.reserve(avoiding: [LanForwardPorts.firstChoice]))
-        XCTAssertTrue(LanForwardPorts.isStaleLanCore(command: "/usr/local/bin/xray run -config /tmp/lan-abc.json"))
-        XCTAssertFalse(LanForwardPorts.isStaleLanCore(command: "/usr/local/bin/xray run -config /tmp/config-abc.json"))
         var held: LanForwardPorts.Hold
         do {
             held = try LanForwardPorts.reserve(avoiding: [XrayConfigBuilder.apiPort])
-        } catch SoftwareRouterError.noFreePort {
-            throw XCTSkip("17890 is already taken on this machine")
+        } catch SoftwareRouterError.noFreePort(let port) {
+            throw XCTSkip("\(port) is already taken on this machine")
         }
         defer { held.release() }
         XCTAssertEqual(held.http, 17_890)
         XCTAssertEqual(held.socks, 17_891)
         XCTAssertThrowsError(try LanForwardPorts.reserve(avoiding: []))
+    }
+}
+
+final class BridgeRecoveryTests: XCTestCase {
+    private let host = "node.example"
+    private let answers = ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"]
+
+    @MainActor
+    func testRestoreWaitsForSocksAndReleasesHTTPBetweenAttempts() async throws {
+        let reservation = try LocalTestPorts(count: 4)
+        let ports = reservation.ports
+        reservation.release()
+        var busy = try LanForwardPorts.reserve(avoiding: [], http: ports[2], socks: ports[1])
+        defer { busy.release() }
+        var warnings: [Int] = []
+        var elapsed = Duration.zero
+        var held = try await LanForwardPorts.reserveWhenAvailable(restoring: true, attempt: {
+            try LanForwardPorts.reserve(avoiding: [], http: ports[0], socks: ports[1])
+        }, onWait: { warnings.append($0) }, sleep: { duration in
+            var check = try LanForwardPorts.reserve(avoiding: [], http: ports[0], socks: ports[3])
+            check.release()
+            elapsed += duration
+            if elapsed >= .seconds(10) { busy.release() }
+        })
+        defer { held.release() }
+        XCTAssertEqual(warnings, [ports[1]])
+        XCTAssertEqual(held.http, ports[0])
+        XCTAssertEqual(held.socks, ports[1])
+        XCTAssertGreaterThanOrEqual(elapsed, .seconds(10))
+    }
+
+    @MainActor
+    func testRestoreStopsWaitingOnConflictTimeoutOrCancellation() async {
+        var waited = Duration.zero
+        do {
+            _ = try await LanForwardPorts.reserveWhenAvailable(restoring: true, attempt: {
+                try LanForwardPorts.reserve(avoiding: [17891])
+            }, onWait: { _ in XCTFail() }, sleep: { _ in XCTFail() })
+            XCTFail()
+        } catch SoftwareRouterError.configurationConflict(17891) {} catch { XCTFail("\(error)") }
+        do {
+            _ = try await LanForwardPorts.reserveWhenAvailable(restoring: true, attempt: {
+                throw SoftwareRouterError.noFreePort(17890)
+            }, onWait: { XCTAssertEqual($0, 17890) }, sleep: { waited += $0 })
+            XCTFail()
+        } catch SoftwareRouterError.noFreePort(17890) {} catch { XCTFail("\(error)") }
+        XCTAssertEqual(waited, .seconds(120))
+        let task = Task { @MainActor in
+            try await LanForwardPorts.reserveWhenAvailable(restoring: true, attempt: {
+                throw SoftwareRouterError.noFreePort(17891)
+            }, onWait: { _ in })
+        }
+        await Task.yield()
+        task.cancel()
+        do { _ = try await task.value; XCTFail() } catch is CancellationError {} catch { XCTFail("\(error)") }
+    }
+
+    func testEmptyPoolStillRecoversAndCannotLoopOnRefresh() {
+        let now = Date(), first = UUID(), second = UUID()
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [], current: first, lastRefresh: nil, now: now), .refresh)
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [], current: first, lastRefresh: now, now: now.addingTimeInterval(179)), .wait)
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [], current: first, lastRefresh: now, now: now.addingTimeInterval(180)), .refresh)
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [second], current: first, lastRefresh: now, now: now), .switchTo(0))
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [first, second], current: first, lastRefresh: nil, now: now), .switchTo(1))
+        XCTAssertEqual(SoftwareRouteRecovery.action(pool: [first, second], current: second, lastRefresh: nil, now: now), .refresh)
+    }
+
+    func testSuccessfulAppProbeOnlyFillsAnAbsentValidExit() {
+        var node = ProxyNode(name: "sample", protocolType: .anytls, server: host, port: 443)
+        XCTAssertTrue(AppProbeExitPolicy.missing.needsExit(for: node))
+        XCTAssertFalse(AppProbeExitPolicy.none.needsExit(for: node))
+        SoftwareRouteExit(country: nil, countryCode: nil, city: nil, ip: "rate limited").fillMissingExit(on: &node)
+        XCTAssertNil(node.exitMetadata)
+        SoftwareRouteExit(country: "Singapore", countryCode: "SG", city: nil, ip: "203.0.113.12").fillMissingExit(on: &node)
+        XCTAssertEqual(node.exitMetadata?.ip, "203.0.113.12")
+        XCTAssertEqual(node.countryCode, "SG")
+        XCTAssertFalse(AppProbeExitPolicy.missing.needsExit(for: node))
+        XCTAssertTrue(AppProbeExitPolicy.always.needsExit(for: node))
+        SoftwareRouteExit(country: "Japan", countryCode: "JP", city: nil, ip: "203.0.113.13").fillMissingExit(on: &node)
+        XCTAssertEqual(node.exitMetadata?.ip, "203.0.113.12")
+        XCTAssertEqual(node.countryCode, "SG")
+    }
+
+    func testRecoveryDoesNotRestartAfterManualDisconnectOrNodeChange() {
+        let since = Date()
+        XCTAssertTrue(SoftwareRouteRecovery.canResume(since: since, current: since, phase: .connected, enabled: true))
+        XCTAssertFalse(SoftwareRouteRecovery.canResume(since: since, current: nil, phase: .idle, enabled: true))
+        XCTAssertFalse(SoftwareRouteRecovery.canResume(since: since, current: since, phase: .connecting, enabled: true))
+        XCTAssertFalse(SoftwareRouteRecovery.canResume(since: since, current: since.addingTimeInterval(1), phase: .connected, enabled: true))
+        XCTAssertFalse(SoftwareRouteRecovery.canResume(since: since, current: since, phase: .connected, enabled: false))
+    }
+
+    func testOnlyTheDialAddressChangesForEachLiveCandidate() throws {
+        for kind in [ProxyProtocolType.anytls, .hysteria2] {
+            let node = ProxyNode(name: "fixture", protocolType: kind, server: host, port: 443, password: "fixture",
+                                 security: .tls, sni: "tls.example", allowInsecure: kind == .hysteria2)
+            var original = try SingBoxConnectionConfig.outbound(node)
+            original["tag"] = "proxy-node"
+            let routes = SingBoxConnectionConfig.liveOutbounds(original, addresses: [host: answers])
+            let group = try XCTUnwrap(routes.first)
+            XCTAssertEqual(group["type"] as? String, "urltest")
+            XCTAssertEqual(group["tag"] as? String, "proxy-node")
+            XCTAssertEqual(group["interrupt_exist_connections"] as? Bool, false)
+            XCTAssertEqual(group["outbounds"] as? [String], routes.dropFirst().compactMap { $0["tag"] as? String })
+            XCTAssertEqual(routes.dropFirst().compactMap { $0["server"] as? String }, [host] + answers.prefix(3))
+            for var route in routes.dropFirst() {
+                route["server"] = host
+                route["tag"] = original["tag"]
+                XCTAssertTrue(NSDictionary(dictionary: original).isEqual(to: route))
+            }
+            XCTAssertEqual(SingBoxConnectionConfig.liveOutbounds(original, addresses: [:]).count, 1)
+            XCTAssertEqual(SingBoxConnectionConfig.liveOutbounds(original, addresses: [host: [answers[0]]]).count, 1)
+            let alternate = try XCTUnwrap(NodeProbeRoute.alternative(for: node, addresses: [host: answers]))
+            XCTAssertEqual(alternate.sni, "tls.example")
+            XCTAssertEqual(alternate.id, node.id)
+            XCTAssertEqual(alternate.server, answers[1])
+        }
+    }
+
+    func testAlternatePreservesImplicitSNIAndNeverConvertsOtherProtocols() throws {
+        let node = ProxyNode(name: "fixture", protocolType: .anytls, server: host, port: 443,
+                             password: "fixture", security: .tls)
+        let alternate = try XCTUnwrap(NodeProbeRoute.alternative(for: node, addresses: [host: answers]))
+        XCTAssertEqual(alternate.sni, host)
+        XCTAssertNil(node.sni)
+        XCTAssertNil(NodeProbeRoute.alternative(for: node, addresses: [host: [answers[0]]]))
+        XCTAssertFalse(BridgeAddresses.eligible(alternate))
+        var other = node
+        other.protocolType = .trojan
+        XCTAssertNil(NodeProbeRoute.alternative(for: other, addresses: [host: answers]))
+        other.protocolType = .hysteria2
+        other.allowInsecure = false
+        XCTAssertFalse(BridgeAddresses.eligible(other))
+    }
+
+    func testSlowPrimaryUsesAlternateWithinSameBudgetAndReturnsWinningPort() async {
+        let route = NodeProbeRoute(node: ProxyNode(name: "fixture", protocolType: .anytls, server: host, port: 443),
+                                   localPort: 1001, alternatePort: 1002)
+        let start = ContinuousClock.now
+        let (port, result) = await route.probe(timeout: 1, success: { $0 }) { port, budget in
+            if port == 1001 {
+                try? await Task.sleep(for: .seconds(5))
+                return false
+            }
+            XCTAssertLessThan(budget, 1)
+            return true
+        }
+        XCTAssertEqual(port, 1002)
+        XCTAssertTrue(result)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        let (winner, _) = await route.probe(timeout: 2, success: { $0 }) { port, _ in
+            XCTAssertEqual(port, 1001, "A fast primary must not start the backup")
+            return true
+        }
+        XCTAssertEqual(winner, 1001)
+        let (exitPort, _) = await route.probe(timeout: 2, preferredPort: 1002, success: { $0 }) { port, _ in
+            XCTAssertEqual(port, 1002, "The exit check should reuse the successful inbound first")
+            return true
+        }
+        XCTAssertEqual(exitPort, 1002)
+        let (failed, reason) = await route.probe(timeout: 1, success: { _ in false }) { port, _ in port }
+        XCTAssertEqual(failed, 1001)
+        XCTAssertEqual(reason, 1001)
+    }
+
+    func testConcurrentFallbacksShareTheBatchBudget() {
+        let node = ProxyNode(name: "fixture", protocolType: .anytls, server: host, port: 443)
+        let primary = NodeProbeRoute(node: node, localPort: 1001, alternatePort: nil)
+        let paired = NodeProbeRoute(node: node, localPort: 1002, alternatePort: 1003)
+        let batch = Array(repeating: primary, count: 16)
+        XCTAssertEqual(NodeProbeRoute.concurrency(16, routes: batch), 16)
+        XCTAssertEqual(NodeProbeRoute.concurrency(16, routes: batch + [paired]), 15)
+        XCTAssertEqual(NodeProbeRoute.concurrency(16, routes: Array(repeating: paired, count: 16)), 8)
+        XCTAssertEqual(NodeProbeRoute.concurrency(1, routes: [paired]), 1)
+    }
+
+    func testExitRequiresAnAddressAndTraceAcceptsBothFamilies() throws {
+        for ip in ["203.0.113.42", "2001:db8::8"] {
+            let info = try XCTUnwrap(ExitIPTester.parseTrace(Data("fl=x\r\nip=\(ip)\r\nloc=JP\r\n".utf8)))
+            XCTAssertEqual(info.ip, ip)
+            XCTAssertEqual(info.countryCode, "JP")
+        }
+        for text in ["", "ip=", "ip=error", "xip=203.0.113.42", "ip=203.0.113.42\nip=203.0.113.1"] {
+            XCTAssertNil(ExitIPTester.parseTrace(Data(text.utf8)))
+        }
+        for json in [#"{"ip":"rate limited"}"#, #"{"ip":" "}"#, #"{"country":"Japan"}"#] {
+            XCTAssertNil(ExitIPTester.parseGeoJSON(Data(json.utf8))?.ip)
+        }
+    }
+
+    func testExitRetriesQuickFailureButHonorsCancellationAndDeadline() async {
+        actor Attempts {
+            var count = 0
+            func next() -> ExitIPTester.ExitInfo {
+                count += 1
+                return .init(ip: count == 1 ? nil : "203.0.113.42")
+            }
+        }
+        let calls = Attempts()
+        let exit = await ExitIPTester.beforeDeadline(timeout: 2) { _ in await calls.next() }
+        XCTAssertEqual(exit?.ip, "203.0.113.42")
+        let start = ContinuousClock.now
+        let late = await ExitIPTester.beforeDeadline(timeout: 0.1) { _ in
+            try? await Task.sleep(for: .seconds(3))
+            return .init(ip: "203.0.113.42")
+        }
+        XCTAssertNil(late)
+        let task = Task {
+            await ExitIPTester.beforeDeadline(timeout: 5) { _ in
+                try? await Task.sleep(for: .seconds(3))
+                return .init(ip: "203.0.113.42")
+            }
+        }
+        task.cancel()
+        let cancelled = await task.value
+        XCTAssertNil(cancelled)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
     }
 }

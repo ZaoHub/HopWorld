@@ -17,6 +17,7 @@ enum NetworkHealthTab: String, CaseIterable, Identifiable {
     case application = "应用"
     case records = "记录"
     case scoring = "评分"
+    case privacy = "隐私"
 
     var id: String { rawValue }
     var symbol: String {
@@ -25,6 +26,7 @@ enum NetworkHealthTab: String, CaseIterable, Identifiable {
         case .application: return "app.connected.to.app.below.fill"
         case .records: return "clock.arrow.circlepath"
         case .scoring: return "chart.bar.xaxis"
+        case .privacy: return "hand.raised"
         }
     }
 }
@@ -46,13 +48,17 @@ private struct NetworkHealthContent: View {
     @State private var exportFailed = false
 
     private var node: ProxyNode? {
+        if selection == .application || (selection == .records && historyNodeID == nil),
+           let application = currentApplication, let active = appState.healthNode(for: application) {
+            return active
+        }
         let id = selection == .records && historyNodeID != nil
             ? historyNodeID : connection.state.currentNodeID ?? appState.viewingHealthNodeID
         return appState.nodes.first { $0.id == id }
     }
 
     private var historyNodes: [ProxyNode] {
-        let ids = Set(health.records.compactMap(\.nodeID))
+        let ids = Set(health.records.compactMap(\.nodeID)).union(health.checks.compactMap(\.nodeID))
         if !ids.isEmpty {
             return appState.nodes.filter { ids.contains($0.id) }
         }
@@ -100,8 +106,8 @@ private struct NetworkHealthContent: View {
             .id(selection == .records ? "\(recordsScope)-\(recordsPage)" : "\(selection.rawValue)-\(node?.id.uuidString ?? "none")")
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: appState.viewingHealthNodeID) { _ in
-            selection = .application
+        .onChange(of: appState.viewingHealthNodeID) { nodeID in
+            if nodeID != nil { selection = .application }
             historyNodeID = nil
             recordsPage = 1
             recordsSnapshot = nil
@@ -170,6 +176,10 @@ private struct NetworkHealthContent: View {
     }
 
     private func headerExitSummary(for node: ProxyNode) -> String? {
+        if selection == .application || (selection == .records && historyNodeID == nil),
+           let application = currentApplication, let status = appState.independentStatus(for: application) {
+            return "独立节点 · " + (status.exitIP ?? status.message)
+        }
         let exit = NetworkHealthExitInfo.resolve(node: node, connection: connection.state,
                                                  showChinese: appState.settings.showChineseNodeMetadata,
                                                  catalog: ChineseCityCatalog.shared)
@@ -190,15 +200,15 @@ private struct NetworkHealthContent: View {
     private var observationDate: Date { Date() }
 
     private func currentConnectionEvent(_ date: Date?) -> Date? {
-        guard node?.id == connection.state.currentNodeID, connection.state.status == .connected,
-              let start = connection.state.connectedAt, let date, date >= start else { return nil }
+        guard node?.id == appState.healthNode(for: .codex)?.id, connection.state.status == .connected,
+              let start = appState.healthStartedAt(for: .codex), let date, date >= start else { return nil }
         return date
     }
 
     private var snapshot: AppHealthSnapshot? {
         guard let node else { return nil }
-        let sessionStart = node.id == connection.state.currentNodeID && connection.state.status == .connected
-            ? connection.state.connectedAt : nil
+        let sessionStart = node.id == appState.healthNode(for: .codex)?.id && connection.state.status == .connected
+            ? appState.healthStartedAt(for: .codex) : nil
         return health.snapshot(nodeKey: appState.healthNodeKey(node), context: appState.healthContext(for: node),
                                now: observationDate, diagnosticSince: sessionStart)
     }
@@ -207,8 +217,10 @@ private struct NetworkHealthContent: View {
         guard let node else { return [] }
         let key = appState.healthNodeKey(node)
         let context = appState.healthContext(for: node)
+        let dot = appState.codexHealthMethod == .dot
         return Array(recordQuery.apply(to: recordsSnapshot?.records ?? health.records, nodeKey: key,
                                        context: context, now: recordsSnapshot?.at ?? observationDate, nodeID: node.id)
+            .filter { ($0.event.observationID == CodexDotRoomCheck.observationID) == dot }
             .prefix(NetworkHealthStore.applicationCheckLimit))
     }
 
@@ -240,6 +252,9 @@ private struct NetworkHealthContent: View {
         case .application: applicationContent
         case .records: recordsContent
         case .scoring: scoringContent
+        case .privacy:
+            WebRTCHealthView()
+            WebRTCRouteHealthView()
         }
     }
 
@@ -283,7 +298,7 @@ private struct NetworkHealthContent: View {
 
     @ViewBuilder private func claudeModelApplicationContent(_ application: HealthApplication, node: ProxyNode) -> some View {
         let name = application.displayName
-        let isCurrent = node.id == connection.state.currentNodeID
+        let isCurrent = node.id == appState.healthNode(for: application)?.id
         let isConnected = isCurrent && connection.state.status == .connected
         let observation = isConnected ? appState.claudeModelObservations[application] : nil
         let detail = isConnected ? appState.claudeModelDetails[application] : nil
@@ -343,7 +358,7 @@ private struct NetworkHealthContent: View {
 
     @ViewBuilder private func codexApplicationContent(_ snapshot: AppHealthSnapshot) -> some View {
         let diagnostic = snapshot.diagnostic
-        let isCurrent = node?.id == connection.state.currentNodeID
+        let isCurrent = node?.id == appState.healthNode(for: .codex)?.id
         let isConnected = isCurrent && connection.state.status == .connected
         let runtime = appState.codexApplicationObservation
         let invite = appState.codexInviteObservation
@@ -377,6 +392,23 @@ private struct NetworkHealthContent: View {
             workspaceResponseConfirmed: runtimeResponse != nil && runtime.pendingSettingsFailure == nil,
             transportConfirmed: transportConfirmedAt != nil && runtime.pendingNetworkFailure == nil)
         let abnormalStatuses = CodexVisibleStatus.allCases.filter { statusVerdicts[$0] == .abnormal }
+        Picker("检测方式", selection: Binding(
+            get: { appState.codexHealthMethod },
+            set: { method in
+                guard appState.codexHealthMethod != method else { return }
+                DispatchQueue.main.async {
+                    guard appState.codexHealthMethod != method else { return }
+                    appState.codexHealthMethod = method
+                }
+            }
+        )) {
+            ForEach(CodexHealthMethod.allCases) { method in
+                Text(method.title).tag(method)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        if appState.codexHealthMethod == .statuses {
         healthCard("Codex 应用状态", symbol: "app.connected.to.app.below.fill") {
             if isCurrent && !isConnected {
                 Label("代理" + connection.state.status.displayName, systemImage: "network")
@@ -494,7 +526,58 @@ private struct NetworkHealthContent: View {
                 }
             }
         }
-        diagnosticSummary(snapshot)
+        }
+        if appState.codexHealthMethod == .dot {
+        healthCard("Dot", symbol: "cloud") {
+            let live = isConnected && connection.applicationHealthSettings?.routingMode != .direct
+            if isCurrent && !isConnected {
+                Label("代理" + connection.state.status.displayName, systemImage: "network")
+                    .font(.title3.weight(.semibold))
+            } else if isConnected, connection.applicationHealthSettings?.routingMode == .direct {
+                Label("直连模式 · 未使用当前节点", systemImage: "network")
+                    .font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+            } else if !isCurrent {
+                Label("此节点当前未连接", systemImage: "clock")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                let verdict = appState.codexDotRoomObservation.verdict(now: timeline.date, live: live)
+                let progress = appState.codexDotRoomObservation.checkProgress(now: timeline.date, live: live)
+                    ?? (verdict == .abnormal ? appState.dotFailoverProgress(now: timeline.date) : nil)
+                Label(dotTitle(verdict), systemImage: statusIcon(verdict))
+                    .foregroundStyle(statusColor(verdict))
+                    .font(.callout.weight(.medium))
+                    .accessibilityLabel(dotTitle(verdict))
+                if let progress {
+                    ProgressView(value: progress.fraction)
+                        .progressViewStyle(.linear)
+                    Text("\(Int(progress.elapsed.rounded(.down))) / \(Int(progress.total.rounded())) 秒")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("已进行 \(Int(progress.elapsed.rounded(.down))) 秒，共 \(Int(progress.total.rounded())) 秒")
+                }
+            }
+            if let at = appState.codexDotRoomObservation.lastEventAt {
+                LabeledContent("最近房间请求", value: at.formatted(date: .abbreviated, time: .standard))
+            }
+            if isCurrent {
+                LabeledContent("自动恢复", value: appState.applicationHealthSwitchStatus)
+                    .font(.callout)
+            }
+        }
+        }
+        if appState.codexHealthMethod == .statuses {
+            diagnosticSummary(snapshot)
+        }
+    }
+
+    private func dotTitle(_ verdict: CodexVisibleStatus.Verdict) -> String {
+        switch verdict {
+        case .unchecked: return "Dot 未检测"
+        case .checking: return "Dot 检测中"
+        case .normal: return "Dot 正常"
+        case .abnormal: return "Dot 异常"
+        }
     }
 
     private func statusIcon(_ verdict: CodexVisibleStatus.Verdict) -> String {
@@ -576,6 +659,21 @@ private struct NetworkHealthContent: View {
     }
 
     @ViewBuilder private var recordsContent: some View {
+        RouterHealthContent { router in
+            if !router.events.isEmpty {
+                healthCard("HopWorld-Router 事件", symbol: "clock.arrow.circlepath") {
+                    ForEach(router.events) { event in
+                        LabeledContent {
+                            Text(event.date, format: .dateTime.month().day().hour().minute().second())
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text(event.message)
+                        }
+                    }
+                }
+            }
+        }
         if let node {
             if let application = currentApplication {
                 applicationPicker(application)
@@ -638,7 +736,10 @@ private struct NetworkHealthContent: View {
     @ViewBuilder private func codexRecordsContent(_ node: ProxyNode) -> some View {
         let page = currentRecordPage
         let context = appState.healthContext(for: node)
-        let savedCount = health.records.filter { $0.belongsToNode(nodeKey: appState.healthNodeKey(node), nodeID: node.id) }.count
+        let savedCount = health.records.filter {
+            $0.belongsToNode(nodeKey: appState.healthNodeKey(node), nodeID: node.id)
+                && ($0.event.observationID == CodexDotRoomCheck.observationID) == (appState.codexHealthMethod == .dot)
+        }.count
         healthCard("Codex 应用事件 · 最近 \(NetworkHealthStore.applicationCheckLimit) 条", symbol: "clock.arrow.circlepath") {
             historyNodePicker
             HStack(spacing: 12) {
@@ -855,6 +956,48 @@ private struct NetworkHealthContent: View {
     }
 
     @ViewBuilder private var nodeContent: some View {
+        RouterHealthContent { router in
+            if router.isEnrolled {
+                routerNodeCard(router)
+            }
+        }
+        nodeDetails
+    }
+
+    private func routerNodeCard(_ router: RouterIntegration) -> some View {
+        healthCard("HopWorld-Router", symbol: "network") {
+            LabeledContent("策略同步", value: router.statusText)
+            if let error = router.errorText {
+                Text(error).font(.callout).foregroundStyle(.secondary)
+            }
+            if let policy = router.policy {
+                LabeledContent("收到的策略版本", value: String(policy.revision))
+                if let country = policy.selection.countryCode {
+                    LabeledContent("策略指定地区", value: country)
+                }
+                if let pool = policy.selection.egressPoolID {
+                    LabeledContent("策略指定出口池", value: pool)
+                }
+            }
+            if let diagnostic = router.diagnostic {
+                LabeledContent("Router 报告的实测地区", value: diagnostic.verifiedExitCountry ?? "待验证")
+                if let ipv4 = diagnostic.verifiedExitIPv4 {
+                    LabeledContent("Router 报告的出口 IPv4", value: ipv4)
+                }
+                if let ipv6 = diagnostic.verifiedExitIPv6 {
+                    LabeledContent("Router 报告的出口 IPv6", value: ipv6)
+                }
+                if let checkedAt = diagnostic.verifiedAt {
+                    LabeledContent("Router 检测时间", value: checkedAt.formatted(date: .abbreviated, time: .standard))
+                }
+            } else {
+                LabeledContent("Router 报告的出口", value: "待验证")
+            }
+            LabeledContent("本机 Router 出口", value: "待验证 · 隧道未建立")
+        }
+    }
+
+    @ViewBuilder private var nodeDetails: some View {
         if let node {
             let direct = connection.state.currentNodeID == node.id && connection.state.status == .connected
                 && connection.applicationHealthSettings?.routingMode == .direct
@@ -1073,6 +1216,13 @@ private struct NetworkHealthContent: View {
         })
         .frame(maxWidth: .infinity, minHeight: 240)
     }
+}
+
+private struct RouterHealthContent<Content: View>: View {
+    @ObservedObject private var router = RouterIntegration.shared
+    @ViewBuilder var content: (RouterIntegration) -> Content
+
+    var body: some View { content(router) }
 }
 
 private struct HealthMetricStyle: LabeledContentStyle {

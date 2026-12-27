@@ -4,6 +4,7 @@ import AppKit
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage("sidebar.showUsageCard") private var showUsageCard = true
+    @AppStorage("sidebar.showTrafficCard") private var showTrafficCard = false
     @State private var isConnectionPanelPresented = false
     @State private var selectedConnectionLogIDs: Set<UUID> = []
     @State private var showsHistoricalConnectionLogs = false
@@ -14,6 +15,22 @@ struct ContentView: View {
     @State private var presentedTestSummary: NodeTestRunSummary?
     @State private var showsMessageTray = false
     @State private var selectedMessageID: UUID?
+    @State private var mainWindowSize: CGSize = .zero
+
+    /// 侧边栏会在刷新时写回选中项。立刻改 @Published 会在视图更新里发通知。
+    private var sidebarSelection: Binding<SidebarItem> {
+        Binding(
+            get: { appState.selectedSidebar },
+            set: { item in
+                guard item != appState.selectedSidebar else { return }
+                let state = appState
+                DispatchQueue.main.async {
+                    guard item != state.selectedSidebar else { return }
+                    state.selectedSidebar = item
+                }
+            }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +44,7 @@ struct ContentView: View {
                     )
                     let cardsViewportHeight = max(0, geometry.size.height - navigationHeight - cardSafetySpacing)
                     VStack(spacing: cardSafetySpacing) {
-                        List(SidebarItem.allCases, selection: $appState.selectedSidebar) { item in
+                        List(SidebarItem.allCases, id: \.self, selection: sidebarSelection) { item in
                             Label(item.title, systemImage: item.systemImage)
                                 .frame(height: navigationRowHeight)
                                 .tag(item)
@@ -43,6 +60,9 @@ struct ContentView: View {
                         ScrollView(.vertical) {
                             VStack(spacing: 0) {
                                 TestProgressFloatingBar()
+                                if showTrafficCard {
+                                    SidebarTrafficCard(connection: appState.connection, mainWindowSize: $mainWindowSize)
+                                }
                                 if showUsageCard {
                                     CodexUsageCard(statisticsHeight: max(360, geometry.size.height - 24),
                                                    monitor: appState.codexUsageMonitor)
@@ -86,6 +106,7 @@ struct ContentView: View {
             connectionStatusBar
                 .background(.bar)
         }
+        .background { MacLocationDialogs(controller: appState.locationBridge.macLocation) }
         .overlay(alignment: .bottomTrailing) {
             if let message = appState.toastMessage {
                 VStack(alignment: .leading, spacing: 6) {
@@ -93,6 +114,10 @@ struct ContentView: View {
                     Text(message.body)
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let url = message.helpURL {
+                        Link("查看官方支持地区", destination: url)
+                            .font(.callout.weight(.medium))
+                    }
                 }
                 .foregroundStyle(Color(red: 0.32, green: 0.16, blue: 0.02))
                 .padding(14)
@@ -107,7 +132,7 @@ struct ContentView: View {
                 .padding(.bottom, 36)
                 .onTapGesture {
                     appState.dismissToast()
-                    selectedMessageID = nil
+                    selectedMessageID = message.helpURL == nil ? nil : message.id
                     showsMessageTray = true
                     appState.markMessagesRead()
                 }
@@ -131,6 +156,9 @@ struct ContentView: View {
                     .onTapGesture { appState.dismissFlashToast() }
                     .accessibilityAddTraits(.updatesFrequently)
             }
+        }
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+            mainWindowSize = size
         }
         .navigationTitle("跃界")
         .toolbarBackground(.visible, for: .windowToolbar)
@@ -168,6 +196,11 @@ struct ContentView: View {
         }
         .alert("暂时没有可连接的节点", isPresented: $appState.showsNoConnectionCandidates) {
             Button("前往测试") { appState.selectedSidebar = .testing }
+            if appState.offersCancelConnection {
+                Button("取消连接") {
+                    Task { await appState.disconnect() }
+                }
+            }
             Button("管理临时屏蔽") {
                 UserDefaults.standard.set(false, forKey: "quickSwitchMergeCountries")
                 appState.selectedSidebar = .dashboard
@@ -211,6 +244,9 @@ struct ContentView: View {
             let names = updated.prefix(5).map(\.name).joined(separator: "、")
             let summary = updated.count > 5 ? "「\(names)」等 \(updated.count) 个订阅" : "「\(names)」"
             Text("\(summary)的节点有变化。可手动测试节点；若已开启「自动测试可用节点的应用连通」，测速后会继续测试应用连通。")
+        }
+        .sheet(item: $appState.applicationLaunchRequest) { request in
+            ApplicationLaunchSheet(controller: appState.claudePrivacy, launch: request)
         }
         .sheet(isPresented: $appState.showAddSubscription) {
             SubscriptionEditorView(mode: .create)
@@ -366,11 +402,13 @@ struct ContentView: View {
         case .nodes:
             NodeListView()
         case .subscriptions:
-            SubscriptionListView()
+            SubscriptionListView(mainWindowSize: $mainWindowSize)
         case .testing:
             TestCenterView()
         case .routing:
             RoutingView()
+        case .plugins:
+            PluginCenterView(manager: appState.plugins)
         case .settings:
             SettingsView()
         case .logs:
@@ -409,6 +447,13 @@ struct ContentView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .padding(.bottom, 3)
+        .overlay(alignment: .leading) {
+            GeometryReader { bounds in
+                ApplicationStatusStrip(connection: appState.connection)
+                    .frame(width: max(0, bounds.size.width / 2 - 106), height: bounds.size.height, alignment: .leading)
+                    .padding(.leading, 10)
+            }
+        }
         .overlay(alignment: .trailing) {
             if !appState.messages.isEmpty {
                 Button {
@@ -463,6 +508,10 @@ struct ContentView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let url = message.helpURL {
+                    Link("查看官方支持地区", destination: url)
+                        .font(.callout)
+                }
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -505,7 +554,7 @@ struct ContentView: View {
         Binding(
             get: {
                 guard let id = appState.viewingNodeID else { return nil }
-                return appState.nodes.first { $0.id == id }
+                return appState.nodes.first { $0.id == id } ?? ExchangeController.shared.node(id: id)
             },
             set: { appState.viewingNodeID = $0?.id }
         )
@@ -515,14 +564,16 @@ struct ContentView: View {
 private struct ConnectedNodeScoreButton: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var connection: ConnectionManager
+    @ObservedObject private var exchange = ExchangeController.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
             let node = connection.state.status == .connected ? appState.currentNode : nil
+            let exchangeConnected = connection.state.status == .connected && exchange.owns(connection.state.currentNodeID)
             let score = node.flatMap {
                 connection.nodeQuality[$0.id]?.score(for: .codex, settings: appState.settings, now: max(context.date, Date()))
             }
-            let title = score.map { String($0.points) } ?? (node == nil ? "打盹中" : "热身中")
+            let title = score.map { String($0.points) } ?? (exchangeConnected ? "Exchange" : (node == nil ? "打盹中" : "热身中"))
             let symbol = score != nil ? "chart.bar.xaxis" : (node == nil ? "moon.zzz.fill" : "sparkles")
             Button {
                 if connection.state.status == .connected, let current = appState.currentNode {
@@ -535,7 +586,9 @@ private struct ConnectedNodeScoreButton: View {
                     .fixedSize()
             }
             .disabled(node == nil)
-            .help(node == nil ? "节点打盹中，连接后就能查看评分。" : score.map {
+            .help(exchangeConnected && node == nil
+                  ? "Exchange 短期授权不使用本机评分，结算以平台为准。"
+                  : node == nil ? "节点打盹中，连接后就能查看评分。" : score.map {
                 "当前节点评分：\($0.points) / 100，已测维度覆盖 \($0.coverage)%。点击打开完整网络健康中心。"
             } ?? "评分热身中，等待有效采样；点击打开网络健康中心查看观测与采样。")
             .accessibilityLabel("当前已连接节点评分")
@@ -587,6 +640,16 @@ private struct ConnectionLogPanel: View {
 
                 Spacer(minLength: 12)
 
+                LiveConnectionLatency(connection: appState.connection)
+
+                if appState.connection.state.status == .connected ||
+                    appState.connection.state.status == .connecting {
+                    Button("断开") {
+                        Task { await appState.disconnect() }
+                    }
+                    .controlSize(.small)
+                }
+
                 Button {
                     withAnimation(.snappy(duration: 0.22)) {
                         isConnectionPanelPresented = false
@@ -597,16 +660,6 @@ private struct ConnectionLogPanel: View {
                 .buttonStyle(.borderless)
                 .help("收起日志面板")
                 .accessibilityLabel("收起日志面板")
-
-                LiveConnectionLatency(connection: appState.connection)
-
-                if appState.connection.state.status == .connected ||
-                    appState.connection.state.status == .connecting {
-                    Button("断开") {
-                        Task { await appState.disconnect() }
-                    }
-                    .controlSize(.small)
-                }
             }
             .padding(12)
 

@@ -16,6 +16,7 @@ enum NodeListFilter {
         case all
         case subscription(UUID)
         case manual
+        case exchange
         case namedSource(String)
     }
 
@@ -31,7 +32,9 @@ enum NodeListFilter {
         case .subscription(let id):
             return active.filter { $0.subscriptionID == id }
         case .manual:
-            return active.filter { $0.subscriptionID == nil }
+            return active.filter { $0.subscriptionID == nil && !$0.isExchangeLease }
+        case .exchange:
+            return active.filter(\.isExchangeLease)
         case .namedSource(let name):
             let knownIDs = Set(subscriptions.map(\.id))
             return active.filter { node in
@@ -90,6 +93,7 @@ enum NodeListFilter {
         switch value {
         case .all: return "all"
         case .manual: return "manual"
+        case .exchange: return "exchange"
         case .subscription(let id): return "subscription:\(id.uuidString)"
         case .namedSource(let name): return "named:\(name)"
         }
@@ -116,6 +120,7 @@ enum NodeListFilter {
         switch raw {
         case "all": return .all
         case "manual": return .manual
+        case "exchange": return .exchange
         default:
             if raw.hasPrefix("subscription:"),
                let id = UUID(uuidString: String(raw.dropFirst("subscription:".count))) {

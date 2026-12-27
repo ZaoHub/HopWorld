@@ -1,0 +1,6 @@
+// 复制到 SafariSigning.local.xcconfig，按方案填写团队 ID 和证书指纹。
+// 在“钥匙串访问”中核对证书的组织单位（OU），用 security find-identity -v -p codesigning 核对指纹。
+HOPWORLD_SAFARI_TEAM[config=Debug-KBYA] = YOUR_TEAM_ID_1
+HOPWORLD_SAFARI_IDENTITY[config=Debug-KBYA] = YOUR_CERTIFICATE_SHA1_1
+HOPWORLD_SAFARI_TEAM[config=Debug-PD57] = YOUR_TEAM_ID_2
+HOPWORLD_SAFARI_IDENTITY[config=Debug-PD57] = YOUR_CERTIFICATE_SHA1_2

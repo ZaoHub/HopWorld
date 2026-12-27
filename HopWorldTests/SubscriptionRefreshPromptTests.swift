@@ -191,17 +191,40 @@ private final class SubscriptionTransportFixture: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         switch request.url!.path {
-        case "/client-flag", "/client-flag-sequence", "/client-flag-none":
+        case "/split-entries":
+            Self.record(request.value(forHTTPHeaderField: "User-Agent") ?? "")
+            let body = """
+            anytls://fixture@a.example:8443?sni=tls.example#A
+            hysteria2://fixture@b.example:443?sni=tls.example&insecure=1#B
+            """
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case "/client-flag", "/client-flag-sequence", "/client-flag-none", "/ua-forbidden":
             let agent = request.value(forHTTPHeaderField: "User-Agent") ?? ""
             Self.record(agent)
-            let accepted = request.url!.path == "/client-flag"
-                ? !agent.lowercased().contains("hopworld")
-                : request.url!.path == "/client-flag-sequence" && agent == "v2rayN/6.45"
+            let accepted: Bool = {
+                switch request.url!.path {
+                case "/client-flag", "/ua-forbidden":
+                    return !agent.lowercased().contains("hopworld")
+                case "/client-flag-sequence":
+                    return agent == "v2rayN/6.45"
+                default:
+                    return false
+                }
+            }()
             if accepted {
                 let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                                headerFields: ["ETag": "client-tag"])!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data("subscription fixture".utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            } else if request.url!.path == "/ua-forbidden" {
+                // Cloudflare 风格：未知 UA 直接 403 空体（不像面板 400 + unsupported client flag）
+                let response = HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data())
                 client?.urlProtocolDidFinishLoading(self)
             } else {
                 let body = Data("bad request: unsupported client flag: \(agent)".utf8)
@@ -222,6 +245,8 @@ private final class SubscriptionTransportFixture: URLProtocol {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data("direct subscription payload".utf8))
             client?.urlProtocolDidFinishLoading(self)
+        case "/system-proxy-down":
+            client?.urlProtocol(self, didFailWithError: NSError(domain: "kCFErrorDomainCFNetwork", code: 310))
         case "/certificate":
             client?.urlProtocol(self, didFailWithError: URLError(.serverCertificateUntrusted))
         default:
@@ -241,6 +266,200 @@ private final class ATSBlockedTransport: URLProtocol {
 }
 
 final class SubscriptionFetcherTests: XCTestCase {
+    func testAlternateProfileDoesNotRetryUnrelatedFormats() async throws {
+        SubscriptionTransportFixture.resetAgents()
+        do {
+            _ = try await fetcher().fetchAlternateProfile(urlString: "https://fixture.invalid/client-flag-none", fallbackNodes: [])
+            XCTFail("A rejected alternate profile must stop here")
+        } catch SubscriptionFetcherError.httpError(let code) { XCTAssertEqual(code, 400) }
+        XCTAssertEqual(SubscriptionTransportFixture.agents(), [SubscriptionFetcher.alternateProfileAgent])
+    }
+
+    private func endpointFixtures() -> (primary: [ProxyNode], alternate: [ProxyNode]) {
+        let nodes = [ProxyProtocolType.anytls, .hysteria2].map { kind in
+            ProxyNode(name: "A", protocolType: kind, server: "shared.example", port: 443,
+                      password: "fixture", security: .tls, sni: "tls.example", allowInsecure: kind == .hysteria2)
+        }
+        var alternate = nodes
+        alternate[0].server = "a.example"
+        alternate[1].server = "b.example"
+        alternate[0].port = 8443
+        return (nodes, alternate)
+    }
+
+    func testAlternateEndpointsPreserveNodeIdentityAndDropUnrelatedRows() throws {
+        let (primary, alternate) = endpointFixtures()
+        let extra = ProxyNode(name: "extra", protocolType: .http, server: "other.example", port: 80)
+        let enriched = try XCTUnwrap(SubscriptionEndpoints.replacingSharedHost(in: primary + [extra],
+            with: [extra, alternate[1], alternate[0]]))
+        XCTAssertEqual(enriched.map(\.id), (primary + [extra]).map(\.id))
+        XCTAssertEqual(enriched.map(\.server), ["a.example", "b.example", extra.server])
+        XCTAssertEqual(enriched[0].port, 8443)
+        XCTAssertEqual(enriched[0].nodeFingerprint, NodeFingerprint.make(from: alternate[0]))
+        XCTAssertEqual(enriched[2], extra)
+        XCTAssertNil(SubscriptionEndpoints.sharedHost(enriched))
+        XCTAssertNil(SubscriptionEndpoints.sharedHost([primary[0]]))
+
+        var old = primary
+        old[0].lastTestStatus = .unavailable
+        old[0].isFavorite = true
+        let merged = SubscriptionMerger.buildPlan(mode: .smartMerge, oldNodes: old, newNodes: Array(enriched.prefix(2)),
+                                                 missingLimit: 3, mergeByName: true)
+        let kept = try XCTUnwrap(merged.resultingNodes.first { $0.id == old[0].id })
+        XCTAssertEqual(merged.resultingNodes.count, 2)
+        XCTAssertTrue(kept.isFavorite)
+        XCTAssertEqual(kept.server, "a.example")
+        XCTAssertEqual(kept.lastTestStatus, .untested)
+    }
+
+    func testAlternateEndpointsRequireCompleteUnambiguousSameAccountAndTLS() {
+        let (primary, alternate) = endpointFixtures()
+        func reject(_ other: [ProxyNode]) {
+            XCTAssertNil(SubscriptionEndpoints.replacingSharedHost(in: primary, with: other))
+        }
+        reject([alternate[0]])
+        reject(alternate + [alternate[1]])
+        reject(primary)
+        for mutate in [
+            { (node: inout ProxyNode) in node.password = "another-account" },
+            { (node: inout ProxyNode) in node.name = "unrelated" },
+            { (node: inout ProxyNode) in node.sni = "another.example" },
+            { (node: inout ProxyNode) in node.allowInsecure = true },
+            { (node: inout ProxyNode) in node.server = "localhost" },
+            { (node: inout ProxyNode) in node.server = "b.example" }
+        ] {
+            var changed = alternate
+            mutate(&changed[0])
+            reject(changed)
+        }
+    }
+
+    func testSplitSurvivesTemporaryDNSFailureOnlyWithCurrentVerifiedEndpoints() throws {
+        let (primary, alternate) = endpointFixtures()
+        func recover(_ previous: [ProxyNode]) -> [ProxyNode]? {
+            SubscriptionEndpoints.verifiedPreviousSplit(in: primary, existing: previous)
+        }
+        var previous = alternate
+        XCTAssertNil(recover(previous))
+        previous[0].lastTestStatus = .fast
+        XCTAssertNil(recover(previous))
+        previous[1].lastTestStatus = .fast
+        let restored = try XCTUnwrap(recover(previous))
+        XCTAssertEqual(restored.map(\.server), alternate.map(\.server))
+        XCTAssertEqual(restored.map(\.port), alternate.map(\.port))
+        XCTAssertEqual(restored.map(\.id), primary.map(\.id))
+        XCTAssertTrue(restored.allSatisfy { $0.lastTestStatus == .untested })
+        for mutate in [
+            { (node: inout ProxyNode) in node.pendingRemoval = true },
+            { (node: inout ProxyNode) in node.missingCount = 1 },
+            { (node: inout ProxyNode) in node.password = "changed" },
+            { (node: inout ProxyNode) in node.sni = "changed.example" },
+            { (node: inout ProxyNode) in node.lastTestStatus = .failed }
+        ] {
+            var changed = previous
+            mutate(&changed[0])
+            XCTAssertNil(recover(changed))
+        }
+    }
+
+    @MainActor
+    func testMultiAddressSharedHostStillChecksSplitAfterLegacyNodeLoss() async throws {
+        let primary = try ["anytls://fixture@shared.example:443?sni=tls.example#A",
+                           "hysteria2://fixture@shared.example:443?sni=tls.example&insecure=1#B"].map(NodeLinkParser.parse)
+        XCTAssertEqual(SubscriptionEndpoints.sharedHost(primary), "shared.example")
+        let manager = SubscriptionManager(fetcher: fetcher())
+        var old = primary[0]
+        old.server = "a.example"
+        old.lastTestStatus = .fast
+        for saved in [[], [old]] {
+            SubscriptionTransportFixture.resetAgents()
+            var lookedUp: Set<String> = []
+            let result = await manager.diversifiedEndpoints(for: primary, url: "https://fixture.invalid/split-entries",
+                existing: saved, fallbackNodes: [], resolve: { nodes in
+                    let hosts = Set(nodes.map(\.server))
+                    lookedUp.formUnion(hosts)
+                    return Dictionary(uniqueKeysWithValues: hosts.map { ($0, ["192.0.2.1", "192.0.2.2"]) })
+                })
+            XCTAssertEqual(SubscriptionTransportFixture.agents(), [SubscriptionFetcher.alternateProfileAgent])
+            XCTAssertEqual(lookedUp, ["a.example", "b.example"])
+            XCTAssertEqual(try XCTUnwrap(result).map(\.server), ["a.example", "b.example"])
+            XCTAssertEqual(result?.map(\.port), [8443, 443])
+        }
+    }
+
+    @MainActor
+    func testRejectedAlternateDownloadKeepsPreviouslyWorkingSplit() async throws {
+        let (primary, alternate) = endpointFixtures()
+        var saved = alternate
+        for index in saved.indices { saved[index].lastTestStatus = .fast }
+        let manager = SubscriptionManager(fetcher: fetcher())
+        SubscriptionTransportFixture.resetAgents()
+        let restored = await manager.diversifiedEndpoints(for: primary,
+            url: "https://fixture.invalid/client-flag-none", existing: saved, fallbackNodes: [])
+        XCTAssertEqual(SubscriptionTransportFixture.agents(), [SubscriptionFetcher.alternateProfileAgent])
+        XCTAssertEqual(try XCTUnwrap(restored).map(\.server), alternate.map(\.server))
+        XCTAssertEqual(restored?.map(\.port), alternate.map(\.port))
+    }
+
+    func testDifferentNamesSharingAnEndpointKeepBothIDsOnEveryRefresh() throws {
+        let (_, variants) = endpointFixtures()
+        var first = variants[1], second = variants[1]
+        first.name = "Alpha"
+        second.name = "Beta"
+        let oldA = ProxyNode(name: first.name, protocolType: .hysteria2, server: "old.example", port: 3000)
+        var oldB = ProxyNode(name: second.name, protocolType: .hysteria2, server: "old.example", port: 4000)
+        oldB.missingCount = 2
+        oldB.note = "keep"
+        oldB.isFavorite = true
+        XCTAssertEqual(SubscriptionMerger.deduplicate([first, second]).count, 1)
+        XCTAssertEqual(SubscriptionMerger.deduplicate([first, second, first], mergeByName: true).count, 2)
+        for mode in [SubscriptionUpdateMode.smartMerge, .merge, .overwrite] {
+            var nodes = [oldA, oldB]
+            for port in [4001, 4001, 4002] {
+                first.port = port
+                second.port = port
+                let incoming = [first, second].map { n in
+                    var copy = ProxyNode(name: n.name, protocolType: n.protocolType, server: n.server, port: n.port)
+                    copy.nodeFingerprint = NodeFingerprint.make(from: copy)
+                    return copy
+                }
+                let plan = SubscriptionMerger.buildPlan(mode: mode, oldNodes: nodes, newNodes: incoming,
+                                                        missingLimit: 3, mergeByName: true)
+                nodes = plan.resultingNodes
+                XCTAssertEqual(plan.updatedCount, 2)
+                XCTAssertEqual(plan.removedCount, 0)
+                XCTAssertEqual(Set(nodes.map(\.id)), [oldA.id, oldB.id])
+                XCTAssertEqual(Set(nodes.compactMap(\.nodeFingerprint)).count, 1)
+                XCTAssertTrue(nodes.allSatisfy { $0.port == port && $0.missingCount == 0 && !$0.pendingRemoval })
+                let beta = try XCTUnwrap(nodes.first { $0.name == "Beta" })
+                XCTAssertEqual(beta.id, oldB.id)
+                XCTAssertTrue(beta.isFavorite)
+                XCTAssertEqual(beta.note, "keep")
+            }
+        }
+    }
+
+    func testOnlySharedQuotaAndExpiryNoticesAreExcluded() {
+        let quota = ProxyNode(name: "剩余流量：50 GB", protocolType: .trojan, server: "notice.example", port: 443)
+        let expiry = ProxyNode(name: "套餐到期：2028-01-01", protocolType: .trojan, server: quota.server, port: 443)
+        let third = ProxyNode(name: "服务公告", protocolType: .trojan, server: quota.server, port: 443)
+        let real = ProxyNode(name: "正常节点", protocolType: .trojan, server: "real.example", port: 443)
+        let rows = [quota, expiry, third, real]
+        let notices = SubscriptionNotices(rows)
+        XCTAssertEqual(rows.filter { !notices.contains($0) }, [real])
+        XCTAssertFalse(SubscriptionNotices([quota, real]).contains(quota))
+        XCTAssertFalse(SubscriptionNotices([expiry, real]).contains(expiry))
+        var previous = quota
+        previous.name = "剩余流量：51 GB"
+        XCTAssertTrue(notices.replaces(previous))
+        var unrelated = previous
+        unrelated.server = real.server
+        XCTAssertFalse(notices.replaces(unrelated))
+        previous.lastAvailableAt = Date()
+        XCTAssertFalse(notices.replaces(previous))
+        XCTAssertFalse(notices.replaces(real))
+    }
+
     @MainActor
     func testOriginCertificateFailureKeepsNodesAndRecordsHTTPStatus() async {
         let successfulAt = Date(timeIntervalSince1970: 1_700_000_000)
@@ -325,6 +544,15 @@ final class SubscriptionFetcherTests: XCTestCase {
         } catch SubscriptionFetcherError.httpError(let status) { XCTAssertEqual(status, 400) }
     }
 
+    func testCloudflareStyle403RetriesWithRecognizedAgent() async throws {
+        SubscriptionTransportFixture.resetAgents()
+        let response = try await fetcher().fetch(urlString: "https://fixture.invalid/ua-forbidden")
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(String(data: response.data, encoding: .utf8), "subscription fixture")
+        // HopWorld/1.0 → 403，再换 clash-meta 成功
+        XCTAssertEqual(SubscriptionTransportFixture.agents(), Array(SubscriptionFetcher.subscriptionUserAgents.prefix(2)))
+    }
+
     func testDirectSuccessAndServerErrorsDoNotUseTemporaryProxy() async throws {
         let fetcher = fetcher()
         let node = ProxyNode(name: "unreachable", protocolType: .http, server: "127.0.0.1", port: 1)
@@ -356,6 +584,21 @@ final class SubscriptionFetcherTests: XCTestCase {
         XCTAssertEqual(SubscriptionFetcher.temporaryProxyCandidates(nodes).map(\.name), ["4", "5", "2"])
         XCTAssertFalse(SubscriptionFetcher.shouldTryTemporaryProxy(URLError(.cancelled)))
         XCTAssertFalse(SubscriptionFetcher.shouldTryTemporaryProxy(URLError(.appTransportSecurityRequiresSecureConnection)))
+        let proxyFailure = NSError(domain: "kCFErrorDomainCFNetwork", code: 310)
+        XCTAssertTrue(SubscriptionFetcher.isSystemProxyFailure(proxyFailure))
+        XCTAssertTrue(SubscriptionFetcher.isSystemProxyFailure(NSError(
+            domain: NSURLErrorDomain, code: NSURLErrorUnknown, userInfo: [NSUnderlyingErrorKey: proxyFailure]
+        )))
+        XCTAssertFalse(SubscriptionFetcher.shouldTryTemporaryProxy(proxyFailure))
+    }
+
+    func testSystemProxyFailureLeavesURLSessionForDirectDownload() async {
+        do {
+            _ = try await fetcher().fetch(urlString: "https://fixture.invalid/system-proxy-down")
+            XCTFail("直连下载打不到测试地址")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.contains("310"))
+        }
     }
 
     func testCleartextSubscriptionFetchesWhenAppTransportSecurityBlocksURLSession() async throws {

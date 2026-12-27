@@ -99,6 +99,53 @@ final class NetworkHealthTests: XCTestCase {
         XCTAssertEqual(AppHealthEventPage(records: records, number: 2).records.count, 1)
     }
 
+    func testDotRoomFetchStaysSeparateFromTheFourStatuses() throws {
+        let failedLine = "2026-10-26T03:00:00.000Z info [electron-message-handler] Orbit messaging stage event=orbit.messaging.stage outcome=delivery_unknown roomKind=dot stage=client.room_fetch"
+        let failed = try XCTUnwrap(CodexDotRoomCheck.sample(from: failedLine))
+        XCTAssertEqual(failed.outcome, .failure)
+        XCTAssertNil(CodexHealthLogParser.parse(failedLine))
+        XCTAssertNil(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:01.000Z info [electron-message-handler] Orbit messaging stage outcome=success roomKind=dot stage=client.history_fetch"))
+        let started = try XCTUnwrap(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:02.000Z info [electron-message-handler] Orbit messaging stage outcome=started roomKind=dot stage=client.room_fetch"))
+        let recovered = try XCTUnwrap(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:05.000Z info [electron-message-handler] Orbit messaging stage outcome=success roomKind=dot stage=client.room_fetch"))
+        var observation = CodexDotRoomObservation()
+        observation.observe(failed)
+        XCTAssertEqual(observation.verdict(now: failed.date.addingTimeInterval(5), live: true), .abnormal)
+        observation.observe(started)
+        XCTAssertEqual(observation.verdict(now: started.date, live: true), .abnormal)
+        observation.observe(recovered)
+        XCTAssertEqual(observation.verdict(now: recovered.date.addingTimeInterval(5), live: true), .normal)
+        XCTAssertEqual(observation.verdict(now: recovered.date.addingTimeInterval(31), live: true), .normal)
+        XCTAssertEqual(observation.verdict(now: recovered.date, live: false), .unchecked)
+        let prior = try XCTUnwrap(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:06.000Z info [electron-message-handler] Orbit messaging stage outcome=success roomKind=dot stage=client.room_fetch"))
+        let hung = try XCTUnwrap(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:10.000Z info [electron-message-handler] Orbit messaging stage outcome=started roomKind=dot stage=client.room_fetch"))
+        let retry = try XCTUnwrap(CodexDotRoomCheck.sample(from: "2026-10-26T03:00:16.000Z info [electron-message-handler] Orbit messaging stage outcome=started roomKind=dot stage=client.room_fetch"))
+        var waiting = CodexDotRoomObservation()
+        waiting.observe(prior)
+        waiting.observe(hung)
+        XCTAssertEqual(waiting.verdict(now: hung.date.addingTimeInterval(5), live: true), .normal)
+        waiting.observe(retry)
+        XCTAssertEqual(waiting.verdict(now: hung.date.addingTimeInterval(9), live: true), .abnormal)
+        XCTAssertNil(waiting.abnormalSince(now: hung.date.addingTimeInterval(5), live: true))
+        XCTAssertEqual(waiting.abnormalSince(now: hung.date.addingTimeInterval(9), live: true), hung.date.addingTimeInterval(8))
+        var failedOnly = CodexDotRoomObservation()
+        failedOnly.observe(failed)
+        XCTAssertEqual(failedOnly.abnormalSince(now: failed.date.addingTimeInterval(5), live: true), failed.date)
+        XCTAssertNil(failedOnly.abnormalSince(now: failed.date, live: false))
+        var checking = CodexDotRoomObservation()
+        checking.observe(hung)
+        let progress = checking.checkProgress(now: hung.date.addingTimeInterval(3), live: true)
+        XCTAssertEqual(progress?.elapsed, 3)
+        XCTAssertEqual(progress?.total, CodexDotRoomObservation.unansweredLimit)
+        XCTAssertNil(checking.checkProgress(now: hung.date.addingTimeInterval(9), live: true))
+        let dotFailure = CodexHealthEvent(date: failed.date, kind: .requestFailure, scope: "dot",
+                                          observationID: CodexDotRoomCheck.observationID)
+        let dotSuccess = CodexHealthEvent(date: recovered.date, kind: .responseCompleted, scope: "dot",
+                                          observationID: CodexDotRoomCheck.observationID)
+        XCTAssertEqual(dotFailure.title, "Dot 异常")
+        XCTAssertEqual(dotSuccess.title, "Dot 正常")
+        XCTAssertFalse(dotFailure.drivesRecovery)
+    }
+
     func testLogParserClassifiesCanonicalEventsAndRejectsRepeatedStatePayloads() throws {
         let prefix = "2026-10-26T03:00:00.000Z warning [AppServerConnection] "
         let event = try XCTUnwrap(CodexHealthLogParser.parse(prefix + "app_server_connection.connection_failed_before_ready hostId=durable errorMessage=secret"))

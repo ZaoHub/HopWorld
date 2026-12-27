@@ -1194,7 +1194,8 @@ enum LabUtilityProcess {
         ]
         let session = URLSession(configuration: config, delegate: sample, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let url = URL(string: "https://speedtest1.online.sh.cn:8080/speedtest/random4000x4000.jpg")!
+        guard let stored = LocalNetworkSpeedTest.line(id: "sh-telecom")?.downloadURL else { return BulkRead() }
+        let url = await LocalNetworkSpeedTest.preferWorkingTelecom(stored)
         let sleeper = Task {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             sample.stop()

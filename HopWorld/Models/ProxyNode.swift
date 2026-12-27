@@ -383,6 +383,31 @@ struct ProxyNode: Identifiable, Codable, Hashable, Sendable {
     var lastAppProbeLatency: Int?
     var lastAppProbeDate: Date?
     var lastAppProbePassedIDs: Set<String>? = nil
+    /// Per-target values only. Older snapshots have no individual measurements.
+    var appProbeLatencies: [String: Int]?
+    var appProbeHistory: [String: [Bool]]?
+    // Live probes and individual ranking refreshes have their own clock. They must
+    // never renew the batch timestamp or turn another application's failure into a pass.
+    struct IndependentProbe: Codable, Hashable, Sendable {
+        let date: Date
+        let latency: Int?
+    }
+    var independentProbes: [String: IndependentProbe]?
+
+    mutating func recordIndependentProbe(for id: String, latency: Int?, at date: Date) {
+        guard date > (independentProbes?[id]?.date ?? .distantPast),
+              date > (lastAppProbeDate ?? .distantPast) else { return }
+        if independentProbes == nil { independentProbes = [:] }
+        independentProbes?[id] = IndependentProbe(date: date, latency: latency)
+    }
+
+    func independentProbe(for id: String) -> IndependentProbe? {
+        if let result = independentProbes?[id], result.date > (lastAppProbeDate ?? .distantPast) {
+            return result
+        }
+        guard let date = lastAppProbeDate, let passed = lastAppProbePassedIDs else { return nil }
+        return IndependentProbe(date: date, latency: passed.contains(id) ? appProbeLatencies?[id] : nil)
+    }
 
     var enabled: Bool
     var isFavorite: Bool
@@ -522,6 +547,18 @@ struct ProxyNode: Identifiable, Codable, Hashable, Sendable {
     /// 应用连通至少有一个目标通过且有延迟。
     var hasAppProbeSuccess: Bool {
         (lastAppProbeOkCount ?? 0) > 0 && lastAppProbeLatency != nil
+    }
+
+    var appProbeCompleted: Bool {
+        lastAppProbeDate != nil && lastAppProbePassedIDs != nil
+    }
+
+    /// 单个应用最近一次连通结果。名单里有记录但未通过，记为未通过。
+    func appProbeOutcome(for id: String) -> AppProbeOutcome {
+        if lastAppProbePassedIDs?.contains(id) == true || appProbeLatencies?[id] != nil { return .passed }
+        if let last = appProbeHistory?[id]?.last { return last ? .passed : .failed }
+        if lastAppProbePassedIDs != nil { return .failed }
+        return .untested
     }
 
     /// 应用连通通过数，供状态统计使用。

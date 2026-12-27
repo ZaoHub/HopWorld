@@ -83,7 +83,7 @@ enum StorageCleaner {
         let selfPID = ProcessInfo.processInfo.processIdentifier
         var ended = 0
         for row in commands {
-            guard LanForwardPorts.isOrphanSessionCore(command: row.command),
+            guard parents[row.pid] == 1, LanForwardPorts.isOrphanSessionCore(command: row.command),
                   !LanForwardPorts.belongsToProcessTree(pid: row.pid, root: selfPID, parents: parents) else { continue }
             kill(row.pid, SIGKILL)
             ended += 1

@@ -1,0 +1,32 @@
+# Separate project so the ordinary ad-hoc and Safari builds do not embed a privileged extension.
+include:
+  - project.yml
+name: HopWorldPrivacy
+settings:
+  base:
+    HOPWORLD_FILTER_CAPABILITY: content-filter-provider
+targets:
+  HopWorld:
+    dependencies:
+      - target: HopWorldPrivacyFilter
+        embed: true
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: HopWorld/HopWorld.privacy.entitlements
+  HopWorldPrivacyFilter:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: HopWorldPrivacyFilter
+      - path: HopWorld/Services/ApplicationProxy/ClaudePrivacyRule.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HOPWORLD_APP_BUNDLE_ID).PrivacyFilter
+        PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER)
+        PRODUCT_MODULE_NAME: HopWorldPrivacyFilter
+        INFOPLIST_FILE: HopWorldPrivacyFilter/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HopWorldPrivacyFilter/Filter.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "3.0.0"
+        CURRENT_PROJECT_VERSION: "9"

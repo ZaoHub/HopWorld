@@ -37,6 +37,9 @@ struct CodexHealthEvent: Codable, Equatable, Sendable {
     }
 
     var title: String {
+        if observationID == CodexDotRoomCheck.observationID {
+            return kind == .requestFailure ? "Dot 异常" : "Dot 正常"
+        }
         if observationID == "interface-state" {
             if workspaceFeature == .settings {
                 return CodexVisibleStatus.workspaceSettings.title(abnormal: false)
@@ -70,6 +73,9 @@ struct CodexHealthEvent: Codable, Equatable, Sendable {
         }
     }
     var detail: String {
+        if observationID == CodexDotRoomCheck.observationID {
+            return kind == .requestFailure ? "房间请求失败或超时。" : "房间请求成功。"
+        }
         if observationID == "interface-state" {
             if workspaceFeature == .settings {
                 return CodexVisibleStatus.workspaceSettings.recordDetail(abnormal: false,
@@ -381,6 +387,26 @@ enum AppDiagnosticState: Equatable, Sendable {
         case .workspaceIssue: return CodexVisibleStatus.workspaceSettings.title(abnormal: true)
         case .workspaceRecovered: return CodexVisibleStatus.workspaceSettings.title(abnormal: false)
         }
+    }
+}
+
+/// One Codex health method is active at a time. Missing or unknown stored values stay on Dot.
+enum CodexHealthMethod: String, CaseIterable, Identifiable, Sendable {
+    case dot
+    case statuses
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .dot: return "Dot"
+        case .statuses: return "状态 1–4"
+        }
+    }
+
+    static let storageKey = "hopworld.codexHealthMethod"
+    static var stored: CodexHealthMethod {
+        guard let raw = UserDefaults.standard.string(forKey: storageKey) else { return .dot }
+        return CodexHealthMethod(rawValue: raw) ?? .dot
     }
 }
 
@@ -900,6 +926,7 @@ extension CodexHealthEvent {
         case "durable", "remote": return "远程桥接诊断 · 节点归属未确认"
         case "local": return "本地诊断 · 节点归属未确认"
         case "unconfirmed-route": return "诊断事件 · 接管路径未确认"
+        case "dot": return "Dot 房间请求"
         default: return "诊断事件 · 公网路径未确认"
         }
     }

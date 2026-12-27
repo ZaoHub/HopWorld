@@ -3,6 +3,7 @@ import Foundation
 /// 将 `ProxyNode` 还原为可分享的 ss / vless / vmess / trojan 链接。
 enum ShareLinkExporter {
     static func makeShareLink(from node: ProxyNode) -> String? {
+        if node.isExchangeLease { return nil }
         var copy = node
         KeychainStore.hydrateCredentials(&copy)
         switch copy.protocolType {

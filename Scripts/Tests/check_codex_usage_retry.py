@@ -97,6 +97,22 @@ final class Attempts: @unchecked Sendable {
         let suiteName = "hopworld.codex.usage.fixture"
         let suite = UserDefaults(suiteName: suiteName)!
         suite.removePersistentDomain(forName: suiteName)
+        func poll(_ time: Int, used: Int, week: Int) {
+            let json = """
+            {"billingAccountID":"fixture","rateLimits":{
+                "primary":{"windowDurationMins":300,"usedPercent":\(used),"resetsAt":\(time + 17998)},
+                "secondary":{"windowDurationMins":10080,"usedPercent":\(week),"resetsAt":1700604800}}}
+            """
+            let snapshot = try! JSONDecoder().decode(CodexUsageSnapshot.self, from: Data(json.utf8))
+            CodexQuotaSampleStore.record(snapshot, at: Date(timeIntervalSince1970: Double(time)), store: suite)
+        }
+        poll(1700000000, used: 0, week: 90)
+        poll(1700000300, used: 0, week: 90)
+        poll(1700002100, used: 0, week: 90)
+        check(CodexQuotaSampleStore.observations(store: suite).count == 1, "Idle deadline drift is not new usage")
+        poll(1700002400, used: 0, week: 91)
+        poll(1700002700, used: 1, week: 91)
+        check(CodexQuotaSampleStore.observations(store: suite).count == 3, "Retain weekly changes and first usage")
         let savedAttempts = Attempts()
         savedAttempts.failures = 0
         let saving = CodexUsageMonitor(refreshInterval: 3600, retryInterval: 60,
@@ -131,5 +147,6 @@ with tempfile.TemporaryDirectory(prefix="hopworld-usage-retry-") as temporary:
     swift = path / "Check.swift"
     swift.write_text(source + fixture)
     binary = path / "check"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(swift), "-o", str(binary)], check=True)
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(swift),
+                    str(root / "HopWorld/Services/Testing/CodexResetHistory.swift"), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

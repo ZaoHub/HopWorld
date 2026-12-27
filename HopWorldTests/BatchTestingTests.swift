@@ -517,6 +517,22 @@ final class BatchTestingTests: XCTestCase {
         XCTAssertEqual(maximum, 8)
     }
 
+    func testProbeLoadBudgetFollowsCoresAndLoad() {
+        let idleTwelve = ProbeLoadBudget.plan(requestedConcurrency: 16, cores: 12, oneMinuteLoad: 3.5)
+        XCTAssertEqual(idleTwelve.concurrency, 16)
+        XCTAssertEqual(idleTwelve.batchSize, 32)
+        XCTAssertEqual(ProbeLoadBudget.plan(requestedConcurrency: 1, cores: 12, oneMinuteLoad: 3.5).batchSize, 16)
+        let fourCores = ProbeLoadBudget.plan(requestedConcurrency: 16, cores: 4, oneMinuteLoad: 0)
+        XCTAssertEqual(fourCores.concurrency, 8)
+        XCTAssertEqual(fourCores.batchSize, 16)
+        XCTAssertEqual(ProbeLoadBudget.plan(requestedConcurrency: 1, cores: 4, oneMinuteLoad: 0).batchSize, 8)
+        let twoCores = ProbeLoadBudget.plan(requestedConcurrency: 16, cores: 2, oneMinuteLoad: 0)
+        XCTAssertEqual(twoCores.concurrency, 4)
+        XCTAssertEqual(twoCores.batchSize, 8)
+        XCTAssertEqual(ProbeLoadBudget.plan(requestedConcurrency: 16, cores: 8, oneMinuteLoad: 7).concurrency, 8)
+        XCTAssertEqual(ProbeLoadBudget.plan(requestedConcurrency: 1, cores: 2, oneMinuteLoad: 3).batchSize, 2)
+    }
+
     func testEightyUnreachableNodesAcrossBatchesHonorTotalBudget() async throws {
         // On macOS a bound-but-not-listening port can silently drop SYNs.
         // This covers timeout waves, not only fast ECONNREFUSED responses.

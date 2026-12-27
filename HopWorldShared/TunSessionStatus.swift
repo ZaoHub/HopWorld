@@ -7,6 +7,12 @@ enum TunStopReason: String, Codable, Sendable {
     case leaseExpired
 }
 
+/// A failed lookup cannot be attributed to a specific app.
+struct TunProcessCounts: Codable, Equatable, Sendable {
+    var identified = 0
+    var unidentified = 0
+}
+
 struct TunSessionStatus: Codable, Sendable {
     var state: String
     var message: String
@@ -16,6 +22,7 @@ struct TunSessionStatus: Codable, Sendable {
     var signalSenderPID: Int32? = nil
     var signalSenderUID: UInt32? = nil
     var signalSenderName: String? = nil
+    var processCounts: TunProcessCounts? = nil
 
     var allowsAutomaticRecovery: Bool {
         guard state == "stopped" else { return true }

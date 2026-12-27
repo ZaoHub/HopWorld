@@ -221,8 +221,8 @@ final class ProxyQualityProbeTests: XCTestCase {
         config.removeValue(forKey: "api")
         config["outbounds"] = [["protocol": "freedom", "tag": "proxy"], ["protocol": "freedom", "tag": "direct"], ["protocol": "blackhole", "tag": "blocked"]]
         if let upstreamPort {
-            config["outbounds"] = [["protocol": "socks", "tag": "proxy", "settings": [
-                "servers": [["address": "127.0.0.1", "port": upstreamPort]]]]]
+            config["outbounds"] = [["protocol": "socks", "tag": "proxy", "settings":
+                XrayConfigBuilder.socksOutboundSettings(host: "127.0.0.1", port: upstreamPort)]]
             config["routing"] = ["domainStrategy": "AsIs", "rules": [[
                 "type": "field", "network": "tcp,udp", "outboundTag": "proxy"]]]
         }

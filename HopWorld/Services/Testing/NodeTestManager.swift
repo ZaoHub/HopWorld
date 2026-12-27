@@ -60,12 +60,107 @@ struct NodeTestRunSummary: Equatable, Sendable {
     }
 }
 
+/// A batch uses one temporary core. The alternate inbound is idle unless
+/// the original request stalls or fails. It never becomes a second node.
+struct NodeProbeRoute: Sendable {
+    let node: ProxyNode
+    let localPort: Int
+    let alternatePort: Int?
+
+    /// A multi-address node may briefly occupy two dial slots. Account for
+    /// that without reducing the budget for batches of ordinary nodes.
+    static func concurrency(_ requested: Int, routes: [NodeProbeRoute]) -> Int {
+        let alternates = routes.filter { $0.alternatePort != nil }.count
+        return max(1, requested - min(alternates, requested / 2))
+    }
+
+    static func prepare(_ nodes: [ProxyNode], file: URL, verbose: Bool = false) async throws
+        -> (routes: [NodeProbeRoute], reservation: LocalTestPorts) {
+        let addresses = await BridgeAddresses.resolve(nodes)
+        try Task.checkCancellation()
+        let alternates = nodes.map { alternative(for: $0, addresses: addresses) }
+        let reservation = try LocalTestPorts(count: nodes.count + alternates.compactMap { $0 }.count)
+        var mapped = Array(zip(nodes, reservation.ports))
+        var routes: [NodeProbeRoute] = []
+        for (index, node) in nodes.enumerated() {
+            var alternatePort: Int?
+            if let alternate = alternates[index] {
+                let port = reservation.ports[mapped.count]
+                alternatePort = port
+                mapped.append((alternate, port))
+            }
+            routes.append(NodeProbeRoute(node: node, localPort: mapped[index].1, alternatePort: alternatePort))
+        }
+        try await XrayConfigBuilder.writeTestConfig(nodes: mapped, to: file, verbose: verbose)
+        return (routes, reservation)
+    }
+
+    static func alternative(for node: ProxyNode, addresses: [String: [String]]) -> ProxyNode? {
+        guard BridgeAddresses.eligible(node), let ips = addresses[node.server], ips.count > 1 else { return nil }
+        var copy = node
+        copy.sni = node.sni ?? node.server
+        copy.server = ips[1]
+        return copy
+    }
+
+    /// Prefer the working inbound. A second address of this same node may
+    /// supply a fresh exit if the first one stalls after the app check.
+    func exit(after port: Int, timeout: TimeInterval, enrich: Bool) async -> ExitIPTester.ExitInfo {
+        let (verifiedPort, info) = await probe(timeout: timeout, preferredPort: port,
+                                               success: { $0?.ip != nil }) { candidate, budget in
+            await ExitIPTester.verifiedExit(proxyHost: "127.0.0.1", proxyPort: candidate, timeout: budget)
+        }
+        guard let info else { return .init() }
+        guard enrich else { return info }
+        return await ExitIPTester.enriched(info, proxyHost: "127.0.0.1", proxyPort: verifiedPort, timeout: timeout)
+    }
+
+    /// Both requests share the configured time budget. Keep the primary
+    /// diagnostic if neither address works.
+    func probe<Value: Sendable>(timeout: TimeInterval, preferredPort: Int? = nil,
+                                success: @escaping @Sendable (Value) -> Bool,
+                                run: @escaping @Sendable (Int, TimeInterval) async -> Value) async -> (Int, Value) {
+        guard let alternatePort, timeout >= 1, !Task.isCancelled else {
+            return (localPort, await run(localPort, timeout))
+        }
+        let (primary, backup) = preferredPort == alternatePort ? (alternatePort, localPort) : (localPort, alternatePort)
+        let delay = preferredPort == nil ? min(0.8, timeout / 3) : min(2, timeout / 2)
+        return await withTaskGroup(of: (Int, Value)?.self) { group in
+            group.addTask { (primary, await run(primary, timeout)) }
+            group.addTask {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return nil }
+                return (backup, await run(backup, timeout - delay))
+            }
+            var original: (Int, Value)?
+            for await response in group {
+                guard let response else { continue }
+                if success(response.1) {
+                    group.cancelAll()
+                    return response
+                }
+                if response.0 == primary { original = response }
+            }
+            // The primary task always returns a value, including on cancellation.
+            return original!
+        }
+    }
+}
+
+enum AppProbeExitPolicy: Sendable {
+    case none, missing, always
+
+    func needsExit(for node: ProxyNode) -> Bool {
+        switch self {
+        case .none: return false
+        case .missing: return node.exitMetadata?.measuredIPCountryCode == nil
+        case .always: return true
+        }
+    }
+}
+
 private struct AppProbeBatchOutcome: Sendable {
     var id: UUID
-    var okCount: Int
-    var latencyMs: Int?
-    var passedIDs: Set<String>
-    var exit: SoftwareRouteExit?
+    var summary: AppProbeSummary
 }
 
 @MainActor
@@ -179,25 +274,25 @@ final class NodeTestManager: ObservableObject {
         for nodes: [ProxyNode],
         timeout: TimeInterval,
         targets: [AppProbeTarget],
-        includeExit: Bool = false,
+        exitPolicy: AppProbeExitPolicy = .none,
         concurrency: Int = 1,
-        onEach: (@MainActor (UUID, (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)?) -> Void)? = nil
-    ) async -> [UUID: (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)] {
+        onEach: (@MainActor (UUID, AppProbeSummary?) -> Void)? = nil
+    ) async -> [UUID: AppProbeSummary] {
         guard !nodes.isEmpty, !targets.isEmpty else { return [:] }
         if binaryOverride == nil { _ = try? await XrayInstaller.ensureInstalled() }
         let discoveredBinary = binaryOverride == nil ? await XrayProcessManager.resolveBinaryURLForTesting() : nil
         guard !Task.isCancelled, binaryOverride ?? discoveredBinary != nil else { return [:] }
-        return await probeAppBatch(nodes, timeout: timeout, targets: targets, includeExit: includeExit, concurrency: concurrency, onEach: onEach)
+        return await probeAppBatch(nodes, timeout: timeout, targets: targets, exitPolicy: exitPolicy, concurrency: concurrency, onEach: onEach)
     }
 
     private func probeAppBatch(
         _ nodes: [ProxyNode],
         timeout: TimeInterval,
         targets: [AppProbeTarget],
-        includeExit: Bool,
+        exitPolicy: AppProbeExitPolicy,
         concurrency: Int = 1,
-        onEach: (@MainActor (UUID, (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)?) -> Void)? = nil
-    ) async -> [UUID: (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)] {
+        onEach: (@MainActor (UUID, AppProbeSummary?) -> Void)? = nil
+    ) async -> [UUID: AppProbeSummary] {
         let valid = nodes.filter { NodeConfigChecker.validate($0).0 }
         let validIDs = Set(valid.map(\.id))
         for node in nodes where !validIDs.contains(node.id) {
@@ -206,65 +301,58 @@ final class NodeTestManager: ObservableObject {
         guard !valid.isEmpty else { return [:] }
         let xray = XrayProcessManager(binaryURL: binaryOverride)
         do {
-            let reservation = try LocalTestPorts(count: valid.count)
-            let mapped = zip(valid, reservation.ports).map { (node: $0.0, localPort: $0.1) }
             let file = testDirectory.appendingPathComponent("app-probe-auto-\(UUID().uuidString).json")
             defer { try? FileManager.default.removeItem(at: file) }
-            try await XrayConfigBuilder.writeTestConfig(nodes: mapped, to: file)
+            let (mapped, reservation) = try await NodeProbeRoute.prepare(valid, file: file)
             try Task.checkCancellation()
             reservation.release()
             try await xray.start(configURL: file)
-            guard await waitForTestPorts(mapped.map(\.localPort), timeout: 3) else {
+            guard await waitForTestPorts(reservation.ports, timeout: 3) else {
                 await xray.stop()
-                return await recoverAppProbeBatch(valid, error: XrayProcessError.startFailed("本地探测端口未就绪"), timeout: timeout, targets: targets, includeExit: includeExit, concurrency: concurrency, onEach: onEach)
+                return await recoverAppProbeBatch(valid, error: XrayProcessError.startFailed("本地探测端口未就绪"), timeout: timeout, targets: targets, exitPolicy: exitPolicy, concurrency: concurrency, onEach: onEach)
             }
 
-            var summaries: [UUID: (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)] = [:]
-            await BatchProbeScheduler.run(mapped, concurrency: max(1, concurrency)) { (item: (node: ProxyNode, localPort: Int)) -> AppProbeBatchOutcome? in
-                let results = await withTaskGroup(of: AppProbeResult.self) { group in
-                    for target in targets {
-                        group.addTask {
-                            await AppProbeRunner.probeOne(
-                                target: target,
-                                proxyHost: "127.0.0.1",
-                                httpPort: item.localPort,
-                                socksPort: nil,
-                                timeout: timeout
-                            )
+            var summaries: [UUID: AppProbeSummary] = [:]
+            let slots = NodeProbeRoute.concurrency(concurrency, routes: mapped)
+            await BatchProbeScheduler.run(mapped, concurrency: slots) { item -> AppProbeBatchOutcome? in
+                let (port, results) = await item.probe(timeout: timeout, success: { (list: [AppProbeResult]) in
+                    list.contains { $0.status == .ok }
+                }) { port, budget in
+                    await withTaskGroup(of: AppProbeResult.self) { group in
+                        for target in targets {
+                            group.addTask {
+                                await AppProbeRunner.probeOne(target: target, proxyHost: "127.0.0.1",
+                                                              httpPort: port, socksPort: nil, timeout: budget)
+                            }
                         }
+                        var list: [AppProbeResult] = []
+                        for await result in group { list.append(result) }
+                        return list
                     }
-                    var list: [AppProbeResult] = []
-                    for await result in group { list.append(result) }
-                    return list
                 }
                 guard !Task.isCancelled, results.count == targets.count else { return nil }
-                let ok = results.filter { $0.status == .ok }
-                let passed = Set(ok.map(\.target.id))
-                let latency = ok.compactMap(\.latencyMs).min()
-                await MainActor.run { onEach?(item.node.id, (ok.count, latency, passed, nil)) }
-                let exit = includeExit && !ok.isEmpty
-                    ? await self.softwareRouteExit(localPort: item.localPort, timeout: timeout)
-                    : nil
-                return AppProbeBatchOutcome(id: item.node.id, okCount: ok.count, latencyMs: latency, passedIDs: passed, exit: exit)
+                let summary = AppProbeSummary(results: results)
+                await MainActor.run { onEach?(item.node.id, summary) }
+                var outcome = AppProbeBatchOutcome(id: item.node.id, summary: summary)
+                if summary.okCount > 0, exitPolicy.needsExit(for: item.node) {
+                    let info = await item.exit(after: port, timeout: timeout, enrich: false)
+                    if let ip = info.ip {
+                        outcome.summary.exit = SoftwareRouteExit(country: info.countryName, countryCode: info.countryCode,
+                                                                 city: info.city, ip: ip, region: info.region)
+                    }
+                }
+                return outcome
             } onResult: { (outcome: AppProbeBatchOutcome) in
-                let summary = (outcome.okCount, outcome.latencyMs, outcome.passedIDs, outcome.exit)
+                let summary = outcome.summary
                 summaries[outcome.id] = summary
-                if outcome.exit != nil { onEach?(outcome.id, summary) }
+                if summary.exit != nil { onEach?(outcome.id, summary) }
             }
             await xray.stop()
             return summaries
         } catch {
             await xray.stop()
-            return await recoverAppProbeBatch(valid, error: error, timeout: timeout, targets: targets, includeExit: includeExit, concurrency: concurrency, onEach: onEach)
+            return await recoverAppProbeBatch(valid, error: error, timeout: timeout, targets: targets, exitPolicy: exitPolicy, concurrency: concurrency, onEach: onEach)
         }
-    }
-
-    /// Exit for the software-route list only. The result is not written onto the node.
-    private func softwareRouteExit(localPort: Int, timeout: TimeInterval) async -> SoftwareRouteExit? {
-        let info = await ExitIPTester.fetch(proxyHost: "127.0.0.1", proxyPort: localPort, timeout: timeout)
-        let exit = SoftwareRouteExit(country: info.countryName, countryCode: info.countryCode, city: info.city, ip: info.ip)
-        let empty = [exit.country, exit.countryCode, exit.city, exit.ip].allSatisfy { $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false }
-        return empty ? nil : exit
     }
 
     /// 一个坏节点会让整份配置起不来。只在这种情况下对半拆开，避免每个节点都付一次启动成本。
@@ -273,19 +361,19 @@ final class NodeTestManager: ObservableObject {
         error: Error,
         timeout: TimeInterval,
         targets: [AppProbeTarget],
-        includeExit: Bool,
+        exitPolicy: AppProbeExitPolicy,
         concurrency: Int,
-        onEach: (@MainActor (UUID, (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)?) -> Void)? = nil
-    ) async -> [UUID: (okCount: Int, bestLatencyMs: Int?, passedIDs: Set<String>, exit: SoftwareRouteExit?)] {
+        onEach: (@MainActor (UUID, AppProbeSummary?) -> Void)? = nil
+    ) async -> [UUID: AppProbeSummary] {
         if Task.isCancelled || error is CancellationError || nodes.count <= 1 { return [:] }
         let discoveredBinary = binaryOverride == nil ? await XrayProcessManager.resolveBinaryURLForTesting() : nil
         let binary = binaryOverride ?? discoveredBinary
         let coreAvailable = binary.map { FileManager.default.isExecutableFile(atPath: $0.path) } ?? false
         if !coreAvailable || error is POSIXError { return [:] }
         let mid = nodes.count / 2
-        var merged = await probeAppBatch(Array(nodes[..<mid]), timeout: timeout, targets: targets, includeExit: includeExit, concurrency: concurrency, onEach: onEach)
+        var merged = await probeAppBatch(Array(nodes[..<mid]), timeout: timeout, targets: targets, exitPolicy: exitPolicy, concurrency: concurrency, onEach: onEach)
         guard !Task.isCancelled else { return merged }
-        let rest = await probeAppBatch(Array(nodes[mid...]), timeout: timeout, targets: targets, includeExit: includeExit, concurrency: concurrency, onEach: onEach)
+        let rest = await probeAppBatch(Array(nodes[mid...]), timeout: timeout, targets: targets, exitPolicy: exitPolicy, concurrency: concurrency, onEach: onEach)
         for (id, summary) in rest { merged[id] = summary }
         return merged
     }
@@ -303,6 +391,7 @@ final class NodeTestManager: ObservableObject {
         appProbeTask?.cancel()
         appProbeGeneration += 1
         let generation = appProbeGeneration
+        var measured = false
         let task = Task { @MainActor in
             guard !Task.isCancelled, generation == self.appProbeGeneration else { return }
             let xray = XrayProcessManager(binaryURL: binaryOverride)
@@ -334,29 +423,31 @@ final class NodeTestManager: ObservableObject {
             }
 
             do {
-                let reservation = try LocalTestPorts(count: 1)
-                let port = reservation.ports[0]
                 let dir = testDirectory
                 let file = dir.appendingPathComponent("app-probe-\(UUID().uuidString).json")
                 defer { try? FileManager.default.removeItem(at: file) }
-                try await XrayConfigBuilder.writeTestConfig(nodes: [(node, port)], to: file)
+                let (routes, reservation) = try await NodeProbeRoute.prepare([node], file: file)
                 try Task.checkCancellation()
                 reservation.release()
                 try await xray.start(configURL: file)
-                try await Task.sleep(nanoseconds: 150_000_000)
+                guard await waitForTestPorts(reservation.ports, timeout: 3) else {
+                    throw XrayProcessError.startFailed("本地探测端口未就绪")
+                }
 
                 await AppProbeRunner.probeAll(
                     targets: targets,
                     proxyHost: "127.0.0.1",
-                    httpPort: port,
+                    httpPort: routes[0].localPort,
                     socksPort: nil,
-                    timeout: timeout
+                    timeout: timeout,
+                    route: routes[0]
                 ) { result in
                     guard !Task.isCancelled, generation == self.appProbeGeneration else { return }
                     if let index = self.appProbeResults.firstIndex(where: { $0.target == result.target }) {
                         self.appProbeResults[index] = result
                     }
                 }
+                measured = !targets.isEmpty && appProbeCompletedCount == targets.count && !Task.isCancelled
                 await xray.stop()
             } catch {
                 await xray.stop()
@@ -383,7 +474,7 @@ final class NodeTestManager: ObservableObject {
             resetAppProbes(targets: targets)
             return false
         }
-        return appProbePhase == .done
+        return measured && appProbePhase == .done
     }
 
     /// Probe through the live system proxy (current connection).
@@ -642,12 +733,10 @@ final class NodeTestManager: ObservableObject {
         }
 
         do {
-            let reservation = try LocalTestPorts(count: 1)
-            let port = reservation.ports[0]
             let dir = testDirectory
             let file = dir.appendingPathComponent("test-single-\(UUID().uuidString).json")
             defer { try? FileManager.default.removeItem(at: file) }
-            try await XrayConfigBuilder.writeTestConfig(nodes: [(node, port)], to: file, verbose: true)
+            let (routes, reservation) = try await NodeProbeRoute.prepare([node], file: file, verbose: true)
             try Task.checkCancellation()
             reservation.release()
             try await xray.start(configURL: file)
@@ -660,12 +749,11 @@ final class NodeTestManager: ObservableObject {
                 batchTimeout: timeout,
                 singleTimeout: timeout
             )
-            var result = await NodeProbeEngine.quickProxyProbe(
-                node: node,
-                localPort: port,
-                testURL: URL(string: settings.testURL),
-                timeout: probeTimeout
-            )
+            let (port, measured) = await routes[0].probe(timeout: probeTimeout, success: { $0.success }) { port, budget in
+                await NodeProbeEngine.quickProxyProbe(node: node, localPort: port,
+                                                      testURL: URL(string: settings.testURL), timeout: budget)
+            }
+            var result = measured
 
             // 慢握手节点：首次 HTTPS 偶发超时，再试一次（拨号已预热）。
             if !result.success,
@@ -680,18 +768,14 @@ final class NodeTestManager: ObservableObject {
                 )
             }
 
-            if !result.success, result.failureStage == .http {
+            if !result.success, let stage = result.failureStage, stage == .http || stage == .tcp {
                 let output = await xray.readRecentOutput(maxBytes: 262144)
                 if let reason = NodeCoreFailure.reason(in: output, outboundTag: "proxy-0") {
-                    result.errorMessage = reason
+                    result.errorMessage = stage == .tcp ? "TCP 连接失败或超时；\(reason)" : reason
                 }
             }
             if includeExitIP, result.success {
-                let exit = await ExitIPTester.fetch(
-                    proxyHost: "127.0.0.1",
-                    proxyPort: port,
-                    timeout: 4
-                )
+                let exit = await routes[0].exit(after: port, timeout: 4, enrich: true)
                 result.exitIP = exit.ip
                 result.exitCountryCode = exit.countryCode
                 result.exitCountryName = exit.countryName
@@ -722,8 +806,7 @@ final class NodeTestManager: ObservableObject {
         // 仅覆盖本轮待测集合；已完成的不在 nodes 中。
         remainingNodeIDs = nodes.map(\.id)
 
-        let httpsConcurrency = min(16, max(1, settings.testConcurrency))
-        let batchSize = max(16, httpsConcurrency * 2)
+        let opening = ProbeLoadBudget.plan(requestedConcurrency: settings.testConcurrency)
         let timeout = TimeInterval(max(1, settings.batchTestTimeoutSeconds))
         let tcpTimeout = min(timeout, 3.0)
 
@@ -737,7 +820,7 @@ final class NodeTestManager: ObservableObject {
         let resolvedBinary = binaryOverride ?? discoveredBinary
         let useXray = resolvedBinary != nil
         AppLogger.shared.info(
-            "批量测速启动：\(nodes.count) 个节点，HTTPS 超时 \(settings.batchTestTimeoutSeconds)s，单测参考 \(settings.testTimeoutSeconds)s，并发 \(httpsConcurrency)，批大小 \(batchSize)",
+            "批量测速启动：\(nodes.count) 个节点，HTTPS 超时 \(settings.batchTestTimeoutSeconds)s，单测参考 \(settings.testTimeoutSeconds)s，并发 \(opening.concurrency)，批大小 \(opening.batchSize)",
             category: .network
         )
 
@@ -757,7 +840,7 @@ final class NodeTestManager: ObservableObject {
                 onSubscriptionGroupStarting?(group.map(\.id))
                 await runConcurrentTCP(
                     nodes: group,
-                    concurrency: max(16, httpsConcurrency),
+                    concurrency: opening.concurrency,
                     timeout: tcpTimeout,
                     updateNode: updateNode
                 )
@@ -768,19 +851,20 @@ final class NodeTestManager: ObservableObject {
                 let group = droppingNodesOutsideScheduledScope(group)
                 if group.isEmpty { continue }
                 onSubscriptionGroupStarting?(group.map(\.id))
-                let batches = stride(from: 0, to: group.count, by: batchSize).map {
-                    Array(group[$0..<min($0 + batchSize, group.count)])
-                }
-                for batch in batches {
+                var cursor = 0
+                while cursor < group.count {
                     if pauseRequested || Task.isCancelled { break }
-                    let batch = droppingNodesOutsideScheduledScope(batch)
+                    let plan = ProbeLoadBudget.plan(requestedConcurrency: settings.testConcurrency)
+                    let end = min(cursor + plan.batchSize, group.count)
+                    let batch = droppingNodesOutsideScheduledScope(Array(group[cursor..<end]))
+                    cursor = end
                     if batch.isEmpty { continue }
                     await testBatch(
                         batch,
                         settings: settings,
                         timeout: timeout,
                         tcpTimeout: tcpTimeout,
-                        httpsConcurrency: httpsConcurrency,
+                        httpsConcurrency: plan.concurrency,
                         updateNode: updateNode
                     )
                     if pauseRequested || Task.isCancelled { break }
@@ -1037,22 +1121,20 @@ final class NodeTestManager: ObservableObject {
         guard !usableNodes.isEmpty else { return }
 
         do {
-            let reservation = try LocalTestPorts(count: usableNodes.count)
-            let mapped = Array(zip(usableNodes, reservation.ports))
             let file = testDirectory.appendingPathComponent("test-batch.json")
-            try await XrayConfigBuilder.writeTestConfig(nodes: mapped, to: file, verbose: true)
+            let (mapped, reservation) = try await NodeProbeRoute.prepare(usableNodes, file: file, verbose: true)
             try Task.checkCancellation()
             reservation.release()
             try await xray.start(configURL: file)
             try Task.checkCancellation()
-            let ready = await waitForTestPorts(mapped.map(\.1), timeout: 3.0)
+            let ready = await waitForTestPorts(reservation.ports, timeout: 3.0)
             guard ready else {
                 let log = await xray.readRecentOutput()
                 let coreExited = !(await xray.isRunning())
                 await xray.stop()
                 let detail = log.isEmpty ? "本地测速端口未监听" : String(log.suffix(300))
                 if coreExited { throw XrayProcessError.startFailed(detail) }
-                for (node, _) in mapped {
+                for node in usableNodes {
                     record(
                         NodeTestResult(
                             nodeID: node.id,
@@ -1067,25 +1149,29 @@ final class NodeTestManager: ObservableObject {
                 return
             }
 
-            await BatchProbeScheduler.run(mapped, concurrency: httpsConcurrency) { item in
-                var result = await NodeProbeEngine.batchProxyProbe(
-                    node: item.0, localPort: item.1, testURL: testURL,
-                    tcpTimeout: tcpTimeout, httpsTimeout: timeout
-                )
+            let slots = NodeProbeRoute.concurrency(httpsConcurrency, routes: mapped)
+            await BatchProbeScheduler.run(mapped, concurrency: slots) { item in
+                let (port, measured) = await item.probe(timeout: timeout, success: { $0?.success == true }) { port, budget in
+                    await NodeProbeEngine.batchProxyProbe(
+                        node: item.node, localPort: port, testURL: testURL,
+                        tcpTimeout: min(tcpTimeout, budget), httpsTimeout: budget
+                    )
+                }
+                var result = measured
                 if result?.success == true, !Task.isCancelled {
-                    let exit = await ExitIPTester.fetch(proxyHost: "127.0.0.1", proxyPort: item.1,
-                                                        timeout: min(timeout, 3))
+                    let exit = await item.exit(after: port, timeout: timeout, enrich: true)
                     result?.exitIP = exit.ip
                     result?.exitCountryCode = exit.countryCode
                     result?.exitCountryName = exit.countryName
                     result?.asn = exit.asn
                     result?.exitMetadata = exit.nodeMetadata
                 }
-                if result?.success == false, result?.failureStage == .http,
-                   let index = mapped.firstIndex(where: { $0.0.id == item.0.id }) {
+                if result?.success == false,
+                   let stage = result?.failureStage, stage == .http || stage == .tcp,
+                   let index = mapped.firstIndex(where: { $0.node.id == item.node.id }) {
                     let output = await self.xray.readRecentOutput(maxBytes: 262144)
                     if let reason = NodeCoreFailure.reason(in: output, outboundTag: "proxy-\(index)") {
-                        result?.errorMessage = reason
+                        result?.errorMessage = stage == .tcp ? "TCP 连接失败或超时；\(reason)" : reason
                     }
                 }
                 return result
@@ -1195,27 +1281,26 @@ struct NodeTestFailureLog {
 
 enum NodeCoreFailure {
     static func reason(in output: String, outboundTag: String) -> String? {
-        let lines = output.components(separatedBy: .newlines)
-        var requestIDs = Set<String>()
-        func requestID(_ line: String) -> String? {
-            guard let regex = try? NSRegularExpression(pattern: #"\[(\d+)\]"#),
-                  let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+        let plain = output.replacingOccurrences(of: #"\u{1B}\[[0-9;]*m"#, with: "", options: .regularExpression)
+        let lines = plain.components(separatedBy: .newlines)
+        let tag = "[\(outboundTag)]"
+        let idPattern = try? NSRegularExpression(pattern: #"\[(\d+)(?:\s+\d+ms)?\]"#)
+        func connectionID(_ line: String) -> String? {
+            guard let idPattern,
+                  let match = idPattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                   let range = Range(match.range(at: 1), in: line) else { return nil }
             return String(line[range])
         }
-        for line in lines where line.contains("taking detour [\(outboundTag)]") {
-            if let id = requestID(line) { requestIDs.insert(id) }
+        var connectionIDs = Set<String>()
+        for line in lines where line.contains(tag) {
+            if let id = connectionID(line) { connectionIDs.insert(id) }
         }
         let errors = lines.filter { line in
-            if line.contains("outbound/"), line.contains("[\(outboundTag)]") { return true }
-            guard let id = requestID(line) else { return false }
-            return requestIDs.contains(id)
+            if line.contains(tag) { return true }
+            guard let id = connectionID(line) else { return false }
+            return connectionIDs.contains(id)
         }.joined(separator: "\n")
-        if errors.contains("x509:") { return "节点 TLS 证书校验失败" }
-        if errors.contains("connection reset by peer") { return "代理连接被重置（远端或中间网络）" }
-        if errors.contains("EOF") { return "代理握手或传输提前关闭（EOF）" }
-        if errors.contains("connection refused") { return "节点端口拒绝连接" }
-        if errors.contains("i/o timeout") { return "节点网络读写超时" }
-        return nil
+        guard !errors.isEmpty else { return nil }
+        return ProxyHTTPTester.specificProxyFailure(in: errors)
     }
 }

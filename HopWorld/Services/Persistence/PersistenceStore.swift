@@ -168,16 +168,28 @@ struct PersistenceStore: Sendable {
         save(settings, filename: "settings.json")
     }
 
+    // Keep the old file format for upgrades. Only the dashboard preference survives
+    // a process restart. A saved core, exit IP or timer cannot establish a live session.
     func loadConnectionState() -> ConnectionState {
-        load(filename: "connection.json", as: ConnectionState.self) ?? ConnectionState()
+        let saved = load(filename: "connection.json", as: ConnectionState.self)
+        return ConnectionState(autoSelectEnabled: saved?.autoSelectEnabled ?? true)
     }
 
     func saveConnectionState(_ state: ConnectionState) {
-        save(state, filename: "connection.json")
+        save(ConnectionState(autoSelectEnabled: state.autoSelectEnabled), filename: "connection.json")
     }
 
     func loadStartupConnectionIntent() -> StartupConnectionIntent {
-        load(filename: "startup-connection.json", as: StartupConnectionIntent.self) ?? StartupConnectionIntent()
+        let filename = "startup-connection.json"
+        if let intent = load(filename: filename, as: StartupConnectionIntent.self) { return intent }
+        // Versions predating startup-connection.json kept the last node in the live snapshot.
+        // Migrate only its ID, without overwriting an unreadable intent or requesting a connection.
+        guard !FileManager.default.fileExists(atPath: url(for: filename).path),
+              let legacy = load(filename: "connection.json", as: ConnectionState.self),
+              legacy.status == .connected, let id = legacy.currentNodeID else { return StartupConnectionIntent() }
+        let intent = StartupConnectionIntent(lastConnectedNodeID: id)
+        saveStartupConnectionIntent(intent)
+        return intent
     }
 
     func saveStartupConnectionIntent(_ intent: StartupConnectionIntent) {
@@ -198,6 +210,14 @@ struct PersistenceStore: Sendable {
 
     func saveDailyUsage(_ usage: DailyUsageStats) {
         save(usage, filename: "daily-usage.json")
+    }
+
+    func loadSubscriptionTraffic() -> SubscriptionTraffic {
+        load(filename: "subscription-traffic.json", as: SubscriptionTraffic.self) ?? SubscriptionTraffic()
+    }
+
+    func saveSubscriptionTraffic(_ traffic: SubscriptionTraffic) {
+        save(traffic, filename: "subscription-traffic.json")
     }
 
     /// Wait for queued records before replying to the app's termination request.

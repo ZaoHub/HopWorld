@@ -59,7 +59,7 @@ struct AboutView: View {
                 Text("应用版本 \(appVersion)")
                     .foregroundStyle(.secondary)
                 if let newer = appReleaseChecker.newerVersion {
-                    Link(destination: AppReleaseChecker.releasesURL) {
+                    Link(destination: AppReleaseChecker.releaseURL(for: newer)) {
                         Text(newer)
                             .fontWeight(.medium)
                     }

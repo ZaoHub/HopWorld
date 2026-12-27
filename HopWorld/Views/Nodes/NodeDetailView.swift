@@ -10,7 +10,7 @@ struct NodeDetailView: View {
     @State private var copied = false
 
     private var node: ProxyNode? {
-        appState.nodes.first { $0.id == nodeID }
+        appState.nodes.first { $0.id == nodeID } ?? ExchangeController.shared.node(id: nodeID)
     }
 
     private var shareLink: String? {
@@ -118,7 +118,10 @@ struct NodeDetailView: View {
                         }
 
                         Section("分享") {
-                            if let link = shareLink {
+                            if node.isExchangeLease {
+                                Text("短期授权不能导出、转售或转成永久订阅。")
+                                    .foregroundStyle(.secondary)
+                            } else if let link = shareLink {
                                 Text(link)
                                     .font(.system(.caption, design: .monospaced))
                                     .textSelection(.enabled)

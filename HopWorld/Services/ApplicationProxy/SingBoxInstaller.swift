@@ -50,10 +50,14 @@ enum SingBoxInstaller {
             throw ApplicationProxyError.failed("sing-box 版本或架构校验失败。")
         }
         let app = try ProxyApplication(url: URL(fileURLWithPath: "/usr/bin/curl"))
-        var configs: [[String: Any]] = try [false, true].map {
+        var configs: [[String: Any]] = try [(false, false), (false, true), (true, false)].map { captureAll, follow in
             try ApplicationProxyConfig.build(applications: [app], socksPort: 12001, password: "compatibility-check",
-                bypassExecutables: [binary.path], captureAll: $0, bootstrapDomains: ["node.example"])
+                bypassExecutables: [binary.path], captureAll: captureAll, bootstrapDomains: ["node.example"],
+                locationPaths: follow ? [app.path] : [])
         }
+        configs.append(try ApplicationProxyConfig.build(applications: [app], socksPort: 12001, password: "compatibility-check",
+            bypassExecutables: [binary.path], bootstrapDomains: ["node.example"],
+            dnsIsolation: ApplicationDNSIsolation(slot: 0, servers: ["192.0.2.53"], domains: ["office.example"])))
         var nodes = [
             ProxyNode(name: "VLESS", protocolType: .vless, server: "node.example", port: 443,
                       uuid: "11111111-1111-4111-8111-111111111111"),
@@ -175,8 +179,12 @@ actor SingBoxBridgeBinary {
         XrayInstaller.supportDirectory.appendingPathComponent("sing-box-bridge", isDirectory: true)
     }
 
+    static func installedURL(version: String) -> URL {
+        directory.appendingPathComponent("sing-box-\(version)-darwin-\(SingBoxInstaller.architecture)")
+    }
+
     func url(version: String = SingBoxInstaller.selectedVersion) async throws -> URL {
-        let target = Self.directory.appendingPathComponent("sing-box-\(version)-darwin-\(SingBoxInstaller.architecture)")
+        let target = Self.installedURL(version: version)
         if let expected = verifiedDigests[version], (try? SingBoxInstaller.digest(target)) == expected {
             return target
         }

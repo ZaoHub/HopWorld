@@ -7,6 +7,11 @@ HOPWORLD_DEVELOPMENT_TEAM = ABCDE12345
 // Bundle ID / App Group 在 Apple 后台全局唯一，请换成你自己的反向域名
 HOPWORLD_BUNDLE_PREFIX = com.example.hopworld
 
+// Safari 定位（可选）。macOS 可使用开发团队前缀的独立 App Group。
+// HOPWORLD_SAFARI_LOCATION_GROUP = $(HOPWORLD_DEVELOPMENT_TEAM).com.hopworld.safari-location
+// HOPWORLD_SAFARI_EXTENSION_ENTITLEMENTS = HopWorldSafariLocation/SafariLocation.shared.entitlements
+// 仅启用 Safari 时，使用 HopWorld/HopWorld.safari.entitlements。
+// 同时启用 VPN 时，将上面的 Safari App Group 加入保留 VPN App Group 的主程序 entitlements。
 HOPWORLD_SYSTEM_VPN = YES
 HOPWORLD_APP_ENTITLEMENTS = HopWorld/HopWorld.vpn.entitlements
 HOPWORLD_TUNNEL_ENTITLEMENTS = HopWorldTunnel/HopWorldTunnel.vpn.entitlements

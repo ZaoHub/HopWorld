@@ -69,11 +69,12 @@ private struct PanelHelpButton: NSViewRepresentable {
 struct UsageHelpButton: View {
     var title: String
     var text: String
+    var symbol = "questionmark.circle"
     @State private var showingHelp = false
 
     var body: some View {
         Button { showingHelp = true } label: {
-            Image(systemName: "questionmark.circle")
+            Image(systemName: symbol)
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
@@ -493,6 +494,8 @@ struct TestCenterView: View {
             return "\(selectedSubscriptionTitle) · \(count) 节点"
         case .manual:
             return "手动导入 · \(count) 节点"
+        case .exchange:
+            return "Exchange 短期授权不参与这里的测速"
         case .namedSource(let name):
             return "\(name) · \(count) 节点"
         }
@@ -884,17 +887,8 @@ struct TestCenterView: View {
             }
 
             Spacer(minLength: 8)
-            if !row.passedAppTargets.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(row.passedAppTargets) { target in
-                        AppProbeIcon(target: target, passed: true, size: 18)
-                    }
-                }
-            } else if row.appProbeCompleted {
-                Text("应用均未通过")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .help("应用连通已测完，没有应用通过；节点延迟结果单独显示")
+            if row.appProbeCompleted {
+                AppProbeResultIcons(targets: row.appProbeTargets, outcomes: row.appProbeOutcomes, size: 18)
             }
             Text(row.status)
                 .font(.system(size: 12))
@@ -996,7 +990,7 @@ struct TestCenterView: View {
                         .help("切换回当前代理")
                         .disabled(testManager.isProbingApps)
                 } else {
-                    Text(showsCurrentProxy ? "当前代理" : "探测目标")
+                    Text(showsCurrentProxy ? "主节点" : "探测目标")
                         .font(.system(size: 11))
                         .foregroundStyle(palette.subtext)
                         .fixedSize()
@@ -1046,6 +1040,8 @@ struct TestCenterView: View {
                 .pickerStyle(.segmented)
                 if appProbePreviewSettings.effectiveAppProbeSource == .custom {
                     InstalledAppProbeSettings(settings: Binding(get: { appProbePreviewSettings }, set: { updated in updateAppProbeDraft { $0 = updated } }))
+                } else if appProbePreviewSettings.effectiveAppProbeSource == .rules {
+                    RuleAppProbeEndpointSettings(settings: Binding(get: { appProbePreviewSettings }, set: { updated in updateAppProbeDraft { $0 = updated } }))
                 }
                 Stepper(
                     "探测超时：\(appProbePreviewSettings.appProbeTimeoutSeconds) 秒",
@@ -1060,16 +1056,26 @@ struct TestCenterView: View {
                 .help("每个应用探测目标的超时时间")
             }
 
-            if !appProbePreviewSettings.automaticAppProbeTargets.isEmpty {
+            if !editingAppProbes, let note = missingRuleProbeEndpointNote {
+                Text(note)
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !appProbeGridTargets.isEmpty && (editingAppProbes || testManager.isProbingApps || appState.settings.automaticAppProbeTargets.isEmpty) {
                 if editingAppProbes {
-                    Text("左右箭头调整应用优先级。")
+                    Text(appProbePreviewSettings.effectiveAppProbeSource == .rules
+                        ? "取消勾选的应用不参与连通测试。左右箭头调整优先级。缺少地址的应用需先填写测试网址。"
+                        : "左右箭头调整应用优先级。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if excludedRuleProbeCount > 0 {
+                    Text("已排除 \(excludedRuleProbeCount) 个应用，点「编辑」可重新勾选。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 168), spacing: 8)],
                     spacing: 8
                 ) {
-                    ForEach(appProbePreviewSettings.automaticAppProbeTargets) { target in
+                    ForEach(appProbeGridTargets) { target in
                         let sameTargets = Set(appProbePreviewSettings.automaticAppProbeTargets) == Set(appState.settings.automaticAppProbeTargets)
                         let result = sameTargets
                             ? testManager.appProbeResults.first { $0.target == target } ?? .placeholder(target)
@@ -1078,12 +1084,16 @@ struct TestCenterView: View {
                     }
                 }
             }
+            if !editingAppProbes {
+                ApplicationProbeMatrix(routes: appState.connection.applicationRoutes, scope: testScope,
+                                       selectedNode: probeTargetNode, selectNode: selectAppProbeTestNode)
+            }
         }
     }
 
     private var appProbeActions: some View {
         HStack(spacing: 8) {
-            Button(testManager.isProbingApps ? "探测中…" : "探测应用") {
+            Button(testManager.isProbingApps ? "探测中…" : "探测此节点") {
                 Task { await runAppProbe() }
             }
             .buttonStyle(.borderedProminent)
@@ -1259,8 +1269,34 @@ struct TestCenterView: View {
         let draft = appProbePreviewSettings
         return draft.appProbeSource != baseline.appProbeSource ||
             draft.appProbeOrder != baseline.appProbeOrder ||
+            draft.appProbeDisabledTargetIDs != baseline.appProbeDisabledTargetIDs ||
             draft.installedAppProbes != baseline.installedAppProbes ||
             draft.appProbeTimeoutSeconds != baseline.appProbeTimeoutSeconds
+    }
+
+    /// 编辑「按应用代理名单」时保留已取消、以及尚未填写地址的应用。
+    private var appProbeGridTargets: [AppProbeTarget] {
+        let settings = appProbePreviewSettings
+        if editingAppProbes, settings.effectiveAppProbeSource == .rules {
+            return settings.allAppProbeTargets
+        }
+        return settings.automaticAppProbeTargets
+    }
+
+    private var missingRuleProbeEndpointNote: String? {
+        let settings = appProbePreviewSettings
+        guard settings.effectiveAppProbeSource == .rules else { return nil }
+        let missing = settings.allAppProbeTargets.filter { $0.probeURLs.isEmpty }.map(\.displayName)
+        guard !missing.isEmpty else { return nil }
+        return "\(missing.joined(separator: "、")) 缺少测试地址，点「编辑」填写。"
+    }
+
+    private var excludedRuleProbeCount: Int {
+        let settings = appProbePreviewSettings
+        guard settings.effectiveAppProbeSource == .rules else { return 0 }
+        return settings.allAppProbeTargets.filter {
+            !$0.probeURLs.isEmpty && settings.appProbeDisabledTargetIDs.contains($0.id)
+        }.count
     }
 
     private var appProbeButtonDisabled: Bool {
@@ -1363,11 +1399,13 @@ struct TestCenterView: View {
     }
 
     private func appProbeChip(_ result: AppProbeResult) -> some View {
-        let targets = appProbePreviewSettings.automaticAppProbeTargets
+        let targets = appProbeGridTargets
         let index = targets.firstIndex { $0.id == result.target.id } ?? 0
+        let rulesEditing = editingAppProbes && appProbePreviewSettings.effectiveAppProbeSource == .rules
+        let included = !appProbePreviewSettings.appProbeDisabledTargetIDs.contains(result.target.id)
         return VStack(alignment: .leading, spacing: 6) {
             ZStack {
-                Text(appProbeLatencyText(result))
+                Text(result.target.probeURLs.isEmpty ? "缺少地址" : (rulesEditing && !included ? "不测试" : appProbeLatencyText(result)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
@@ -1377,7 +1415,19 @@ struct TestCenterView: View {
                 }
             }
             HStack(spacing: 6) {
-                AppProbeIcon(target: result.target, passed: true)
+                if rulesEditing {
+                    Toggle("测试\(result.target.displayName)", isOn: Binding(
+                        get: { !appProbePreviewSettings.appProbeDisabledTargetIDs.contains(result.target.id) },
+                        set: { setAppProbeIncluded(result.target.id, $0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                    .help(included
+                        ? "取消勾选后不测试\(result.target.displayName)"
+                        : "重新加入\(result.target.displayName)的连通测试")
+                    .disabled(testManager.isProbingApps)
+                }
+                AppProbeIcon(target: result.target, outcome: AppProbeOutcome(result.status))
                 Text(result.target.displayName).font(.system(size: 13)).lineLimit(1)
                     .help(result.target.displayName)
             }
@@ -1401,14 +1451,28 @@ struct TestCenterView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.text.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.line, lineWidth: 1) }
+        .opacity(rulesEditing && !included ? 0.45 : 1)
+    }
+
+    private func setAppProbeIncluded(_ id: String, _ included: Bool) {
+        updateAppProbeDraft { settings in
+            if included {
+                settings.appProbeDisabledTargetIDs.remove(id)
+            } else {
+                settings.appProbeDisabledTargetIDs.insert(id)
+            }
+        }
     }
 
     private func moveAppProbe(_ id: String, by offset: Int) {
         updateAppProbeDraft { settings in
-            var ids = settings.automaticAppProbeTargets.map(\.id)
+            let source = settings.effectiveAppProbeSource
+            var ids = (source == .rules
+                ? settings.allAppProbeTargets
+                : settings.automaticAppProbeTargets).map(\.id)
             guard let index = ids.firstIndex(of: id), ids.indices.contains(index + offset) else { return }
             ids.swapAt(index, index + offset)
-            settings.appProbeOrder[settings.effectiveAppProbeSource.rawValue] = ids
+            settings.appProbeOrder[source.rawValue] = ids
         }
     }
 
@@ -1469,6 +1533,8 @@ struct TestCenterView: View {
             return rerun ? "重新测试 \(name)" : "测试 \(name)"
         case .manual:
             return rerun ? "重新测试手动" : "测试手动"
+        case .exchange:
+            return "Exchange 不测速"
         case .namedSource(let name):
             return rerun ? "重新测试 \(name)" : "测试 \(name)"
         }
@@ -1567,8 +1633,9 @@ struct TestCenterView: View {
                 isCurrent: isConnected,
                 isConnecting: isConnecting,
                 isSelected: node.id == selectedID,
-                passedAppTargets: appTargets.filter { node.lastAppProbePassedIDs?.contains($0.id) == true },
-                appProbeCompleted: node.lastAppProbeDate != nil && node.lastAppProbePassedIDs != nil
+                appProbeTargets: appTargets,
+                appProbeOutcomes: Dictionary(uniqueKeysWithValues: appTargets.map { ($0.id, node.appProbeOutcome(for: $0.id)) }),
+                appProbeCompleted: node.appProbeCompleted
             )
         }
     }
@@ -1650,7 +1717,8 @@ struct TestCenterView: View {
         var isCurrent: Bool
         var isConnecting: Bool = false
         var isSelected: Bool
-        var passedAppTargets: [AppProbeTarget]
+        var appProbeTargets: [AppProbeTarget]
+        var appProbeOutcomes: [String: AppProbeOutcome]
         var appProbeCompleted: Bool
     }
 
@@ -2495,7 +2563,7 @@ private struct SoftwareRoutePanel: View {
         let text: String = {
             switch router.phase {
             case .idle: return "未开启"
-            case .connecting: return "正在连接\(router.nodeTitle.map { "「\($0)」" } ?? "")"
+            case .connecting: return router.message ?? "正在连接\(router.nodeTitle.map { "「\($0)」" } ?? "")"
             case .connected: return "正在转发\(router.nodeTitle.map { "「\($0)」" } ?? "")"
             case .failed: return router.message ?? "连接失败"
             }
@@ -2756,9 +2824,9 @@ struct RoutingView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var pendingRoutingMode: RoutingMode?
+    @State private var confirmingRoutingMode: RoutingMode?
     @State private var portsDraft: AppSettings?
     @State private var portsBaseline: AppSettings?
-    @State private var proxyApplicationsDraft: [ProxyApplication] = []
     @State private var routingDraftsLoaded = false
     @State private var editingRules = false
     @State private var editingPorts = false
@@ -2810,23 +2878,34 @@ struct RoutingView: View {
                     }
                     if previewMode == .rules {
                         RouteCard(title: "按应用代理", icon: "app.badge", tint: .orange, palette: palette, footnote: "实验性", helpText: """
-                        所选应用走代理，其他应用直连。仅在「仅指定应用（TUN）」生效时，名单中的应用走代理。
+                        所选应用走代理，其他应用直连。仅在「仅指定应用（TUN）」生效时，名单中的应用走代理。点应用下方的节点设置可跟随主节点、固定节点或独立优选。独立优选使用该应用的连通测试结果，切换备用节点时其他独立连接保持运行。
 
                         连接节点并完成管理员授权后生效；首次连接会下载并校验 sing-box 核心。此模式不使用域名分流规则。
 
                         应用包内的辅助程序自动包含；包外命令行工具需单独添加，会匹配该工具的所有实例。应用后请重建连接，必要时重启目标应用。移除应用后，新连接直连，已有连接可能需要重启该应用。
 
-                        系统 DNS 保持本地解析；局域网及无法识别进程的流量直连，此模式不提供防泄漏隔离。
+                        默认使用本地 DNS，局域网及无法识别进程的流量直连。开启虚拟定位跟随后，系统共享 DNS 经节点解析，TUN 拒绝跟随应用的私网连接和无法识别进程的公网连接。开启「各应用使用自己的节点解析域名」后，系统查询先得到 198.18.0.0/15 内的临时地址，连接时再由各应用的节点解析原域名。
 
                         请关闭其他 VPN / TUN 和第三方系统代理，避免冲突。断开后恢复本地网络；异常退出通常约 13 秒内清理，不含休眠时间。
                         """) {
-                            ApplicationProxySection(applications: $proxyApplicationsDraft)
+                            ApplicationProxySection(applications: Binding(
+                                get: { appState.applicationProxyDraft ?? appState.settings.proxyApplications },
+                                set: { draft in
+                                    appState.applicationProxyDraft = Set(draft) == Set(appState.settings.proxyApplications)
+                                        ? nil : draft
+                                }
+                            ))
                                 .disabled(previewMode != appState.settings.routingMode)
                             if previewMode != appState.settings.routingMode {
                                 Text("先应用规则代理模式，再保存代理应用。")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                    }
+                    RouteCard(title: "隐私保护", icon: "hand.raised", tint: palette.accent,
+                              palette: palette, helpText: WebRTCProtectionView.help) {
+                        WebRTCProtectionView()
+                            .disabled(previewMode != appState.settings.routingMode || saving)
                     }
                     flowCard
                     rulesCard(wide: wide)
@@ -2842,13 +2921,17 @@ struct RoutingView: View {
         .onAppear {
             guard !routingDraftsLoaded else { return }
             draft = appState.settings.routingRules
-            proxyApplicationsDraft = appState.settings.proxyApplications
             routingDraftsLoaded = true
         }
         .onChange(of: appState.settings.routingRules) { saved in
             if !editingRules { draft = saved }
         }
-
+        .sheet(isPresented: $editingRules, onDismiss: cancelRulesEditing) {
+            rulesEditorSheet
+        }
+        .sheet(isPresented: $editingPorts, onDismiss: cancelPortsEditing) {
+            portsEditorSheet
+        }
     }
 
     // MARK: - 页眉：标题 + 实时状态
@@ -2912,7 +2995,7 @@ struct RoutingView: View {
     private func modeCard(wide: Bool) -> some View {
         RouteCard(
             title: "路由模式", icon: "arrow.triangle.branch", tint: palette.accent,
-            palette: palette, footnote: "选择仅预览，应用后生效",
+            palette: palette, footnote: "切换前会确认",
             helpText: RoutingMode.allCases.map { "\($0.displayName)\n\($0.helpText)" }.joined(separator: "\n\n")
         ) {
             Group {
@@ -2926,27 +3009,43 @@ struct RoutingView: View {
                     }
                 }
             }
-            HStack {
-                Text(rulesActiveModeSummary)
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                if previewMode != appState.settings.routingMode {
-                    Button("取消修改") { pendingRoutingMode = nil }
-                    Button("应用模式") {
-                        let mode = previewMode
-                        Task {
-                            saving = true
-                            await appState.setRoutingMode(mode)
-                            pendingRoutingMode = nil
-                            saving = false
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(modeBusy)
+            Text(rulesActiveModeSummary)
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .confirmationDialog(
+            confirmingRoutingMode.map { "切换到\($0.displayName)？" } ?? "切换路由模式？",
+            isPresented: Binding(
+                get: { confirmingRoutingMode != nil },
+                set: { if !$0 { confirmingRoutingMode = nil; pendingRoutingMode = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(confirmingRoutingMode.map { "切换到\($0.displayName)" } ?? "切换") {
+                guard let mode = confirmingRoutingMode else { return }
+                confirmingRoutingMode = nil
+                Task {
+                    saving = true
+                    await appState.setRoutingMode(mode)
+                    pendingRoutingMode = nil
+                    saving = false
                 }
             }
-
+            .disabled(modeBusy)
+            Button("取消", role: .cancel) {
+                confirmingRoutingMode = nil
+                pendingRoutingMode = nil
+            }
+        } message: {
+            Text(routingModeSwitchMessage)
         }
+    }
+
+    private var routingModeSwitchMessage: String {
+        guard let mode = confirmingRoutingMode else { return "" }
+        let reconnect = connectionStatus == .connected || connectionStatus == .connecting
+            ? "当前连接会按新模式重新连接。"
+            : "下次连接时生效。"
+        return "\(mode.helpText)\(reconnect)"
     }
 
     private func modeCard(for mode: RoutingMode) -> some View {
@@ -2956,7 +3055,12 @@ struct RoutingView: View {
             isActive: previewMode == mode,
             disabled: modeBusy
         ) {
+            guard mode != appState.settings.routingMode else {
+                pendingRoutingMode = nil
+                return
+            }
             pendingRoutingMode = mode
+            confirmingRoutingMode = mode
         }
     }
 
@@ -3068,50 +3172,45 @@ struct RoutingView: View {
         RouteCard(
             title: "规则代理分流", icon: "list.bullet.rectangle",
             tint: palette.accent, palette: palette,
-            footnote: draftDirty ? "有未保存修改" : nil,
             helpText: "仅在规则代理模式生效。每行一条：example.com（含子域名）、full:example.com（精确匹配）、1.2.3.4 或 10.0.0.0/8。支持 IPv6；# 开头为注释。\n\n已连接时会重连当前节点。全局/直连模式下保存，下次启用规则代理时生效。"
         ) {
             HStack {
-                if editingRules {
-                    Toggle("国内域名和 IP 直连", isOn: $draft.bypassChina)
-                        .tint(palette.accent)
-                } else {
-                    Label(draft.bypassChina ? "国内域名和 IP 直连" : "国内域名和 IP 不直连",
-                          systemImage: draft.bypassChina ? "checkmark.circle" : "minus.circle")
-                        .font(.callout)
-                        .foregroundStyle(palette.subtext)
-                }
+                Label(draft.bypassChina ? "国内域名和 IP 直连" : "国内域名和 IP 不直连",
+                      systemImage: draft.bypassChina ? "checkmark.circle" : "minus.circle")
+                    .font(.callout)
+                    .foregroundStyle(palette.subtext)
                 Spacer()
-                if editingRules {
-                    Button(saving ? "正在应用…" : "保存并应用") {
-                        saving = true
-                        ruleError = nil
-                        Task {
-                            do { try await appState.saveRoutingRules(draft); editingRules = false }
-                            catch { ruleError = error.localizedDescription }
-                            saving = false
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(palette.accent)
-                    .disabled(saving)
-                    Button("取消") { draft = appState.settings.routingRules; ruleError = nil; editingRules = false }
-                        .buttonStyle(.bordered)
-                        .disabled(saving)
-                } else {
-                    Button("编辑") { draft = appState.settings.routingRules; editingRules = true }
-                        .buttonStyle(.bordered)
+                Button("编辑") {
+                    draft = appState.settings.routingRules
+                    ruleError = nil
+                    editingRules = true
                 }
+                .buttonStyle(.bordered)
             }
             Group {
                 if wide {
                     HStack(alignment: .top, spacing: 12) {
-                        ruleEditors
+                        ruleEditors(editing: false)
                     }
                 } else {
                     VStack(spacing: 12) {
-                        ruleEditors
+                        ruleEditors(editing: false)
                     }
+                }
+            }
+        }
+        .disabled(rulesBusy)
+    }
+
+    private var rulesEditorSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("编辑规则代理分流")
+                .font(.headline)
+            Toggle("国内域名和 IP 直连", isOn: $draft.bypassChina)
+                .tint(palette.accent)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ruleEditors(editing: true)
                 }
             }
             if let ruleError {
@@ -3120,28 +3219,58 @@ struct RoutingView: View {
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
             }
-
+            HStack {
+                Button("取消") { editingRules = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(saving)
+                Spacer()
+                Button(saving ? "正在应用…" : "保存并应用") {
+                    saving = true
+                    ruleError = nil
+                    Task {
+                        do {
+                            try await appState.saveRoutingRules(draft)
+                            editingRules = false
+                        } catch {
+                            ruleError = error.localizedDescription
+                        }
+                        saving = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(palette.accent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(saving || !draftDirty)
+            }
         }
+        .padding(22)
+        .frame(width: 560, height: 620)
         .disabled(rulesBusy)
+        .interactiveDismissDisabled(saving)
     }
 
     @ViewBuilder
-    private var ruleEditors: some View {
+    private func ruleEditors(editing: Bool) -> some View {
         RouteRuleEditor(
             title: "强制代理", icon: "paperplane.fill",
             tint: .blue, palette: palette,
-            count: entryCount(draft.proxy), isEditing: editingRules, text: $draft.proxy
+            count: entryCount(draft.proxy), isEditing: editing, text: $draft.proxy
         )
         RouteRuleEditor(
             title: "强制直连", icon: "arrow.right.circle.fill",
             tint: .gray, palette: palette,
-            count: entryCount(draft.direct), isEditing: editingRules, text: $draft.direct
+            count: entryCount(draft.direct), isEditing: editing, text: $draft.direct
         )
         RouteRuleEditor(
             title: "拦截", icon: "octagon.fill",
             tint: .red, palette: palette,
-            count: entryCount(draft.blocked), isEditing: editingRules, text: $draft.blocked
+            count: entryCount(draft.blocked), isEditing: editing, text: $draft.blocked
         )
+    }
+
+    private func cancelRulesEditing() {
+        draft = appState.settings.routingRules
+        ruleError = nil
     }
 
     private func entryCount(_ text: String) -> Int {
@@ -3159,45 +3288,68 @@ struct RoutingView: View {
             tint: palette.accent, palette: palette
         ) {
             HStack {
-                Text(editingPorts ? "保存后下次连接生效" : "本地监听地址")
+                Text("本地监听地址")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if editingPorts {
-                    Button("应用端口") { applyPortsDraft(); if portsDraft == nil { editingPorts = false } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(portsDraft == nil || modeBusy)
-                    Button("取消") { portsDraft = nil; portsBaseline = nil; portsError = nil; editingPorts = false }
-                        .buttonStyle(.bordered)
-                } else {
-                    Button("编辑") { editingPorts = true }
-                        .buttonStyle(.bordered)
-                }
+                Button("编辑") { editingPorts = true }
+                    .buttonStyle(.bordered)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), alignment: .leading)], alignment: .leading, spacing: 8) {
-                if editingPorts {
-                    HStack(spacing: 6) {
-                        Text("SOCKS").font(.caption)
-                        TextField("主机", text: Binding(get: { previewPorts.socksHost }, set: { value in updatePortsDraft { $0.socksHost = value } }))
-                            .accessibilityLabel("SOCKS 主机")
-                        TextField("端口", value: Binding(get: { previewPorts.socksPort }, set: { value in updatePortsDraft { $0.socksPort = value } }), format: .number.grouping(.never))
-                            .frame(width: 70).accessibilityLabel("SOCKS 端口")
-                    }
-                    HStack(spacing: 6) {
-                        Text("HTTP").font(.caption)
-                        TextField("主机", text: Binding(get: { previewPorts.httpHost }, set: { value in updatePortsDraft { $0.httpHost = value } }))
-                            .accessibilityLabel("HTTP 主机")
-                        TextField("端口", value: Binding(get: { previewPorts.httpPort }, set: { value in updatePortsDraft { $0.httpPort = value } }), format: .number.grouping(.never))
-                            .frame(width: 70).accessibilityLabel("HTTP 端口")
-                    }
-                } else {
-                    Text("SOCKS  \(previewPorts.socksHost):\(String(previewPorts.socksPort))")
-                    Text("HTTP  \(previewPorts.httpHost):\(String(previewPorts.httpPort))")
+                Text("SOCKS  \(appState.settings.socksHost):\(String(appState.settings.socksPort))")
+                Text("HTTP  \(appState.settings.httpHost):\(String(appState.settings.httpPort))")
+            }
+            .font(.callout.monospacedDigit())
+        }
+    }
+
+    private var portsEditorSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("编辑本地端口")
+                .font(.headline)
+            Text("保存后下次连接生效")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("SOCKS").font(.caption).frame(width: 48, alignment: .leading)
+                    TextField("主机", text: Binding(get: { previewPorts.socksHost }, set: { value in updatePortsDraft { $0.socksHost = value } }))
+                        .accessibilityLabel("SOCKS 主机")
+                    TextField("端口", value: Binding(get: { previewPorts.socksPort }, set: { value in updatePortsDraft { $0.socksPort = value } }), format: .number.grouping(.never))
+                        .frame(width: 70).accessibilityLabel("SOCKS 端口")
+                }
+                HStack(spacing: 6) {
+                    Text("HTTP").font(.caption).frame(width: 48, alignment: .leading)
+                    TextField("主机", text: Binding(get: { previewPorts.httpHost }, set: { value in updatePortsDraft { $0.httpHost = value } }))
+                        .accessibilityLabel("HTTP 主机")
+                    TextField("端口", value: Binding(get: { previewPorts.httpPort }, set: { value in updatePortsDraft { $0.httpPort = value } }), format: .number.grouping(.never))
+                        .frame(width: 70).accessibilityLabel("HTTP 端口")
                 }
             }
             .textFieldStyle(.roundedBorder)
             .font(.callout.monospacedDigit())
             if let portsError { Text(portsError).font(.caption).foregroundStyle(.orange) }
+            HStack {
+                Button("取消") { editingPorts = false }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("应用端口") {
+                    applyPortsDraft()
+                    if portsDraft == nil, portsError == nil { editingPorts = false }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(portsDraft == nil || modeBusy)
+            }
         }
+        .padding(22)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func cancelPortsEditing() {
+        portsDraft = nil
+        portsBaseline = nil
+        portsError = nil
     }
 
     private func updatePortsDraft(_ mutate: (inout AppSettings) -> Void) {
@@ -3233,7 +3385,7 @@ struct RoutingView: View {
 }
 
 /// 设置页「控制室」主题调色板，深浅色自适应。
-private struct SetPalette {
+struct SetPalette {
     var scheme: ColorScheme
     var bgTop: Color
     var bgBottom: Color
@@ -3275,7 +3427,7 @@ private struct SetPalette {
 }
 
 /// 控制室背景：渐变 + 蓝图网格。
-private struct SetBackdrop: View {
+struct SetBackdrop: View {
     var palette: SetPalette
 
     var body: some View {
@@ -3303,10 +3455,12 @@ private struct SetBackdrop: View {
 }
 
 /// 设置分组卡片。
-private struct SetCard<Content: View>: View {
+struct SetCard<Content: View>: View {
     var title: String
     var icon: String
     var palette: SetPalette
+    var helpText: String? = nil
+    var usesDashboardChrome = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -3319,15 +3473,60 @@ private struct SetCard<Content: View>: View {
                 Text(title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(palette.text)
+                if let helpText {
+                    UsageHelpButton(title: "\(title) 使用说明", text: helpText, symbol: "info.circle")
+                }
             }
             content()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(palette.cardBorder, lineWidth: 1)
+        .background {
+            if usesDashboardChrome {
+                DashboardCardChrome()
+            } else {
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                shape.fill(palette.card).overlay { shape.strokeBorder(palette.cardBorder, lineWidth: 1) }
+            }
+        }
+    }
+}
+
+private struct RouterSettingsEntry: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var router = RouterIntegration.shared
+    @State private var isPresenting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text("设备状态").fixedSize()
+                Text(router.statusText).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("配置") { isPresenting = true }
+                    .fixedSize()
+            }
+            if router.isEnrolled {
+                Button("查看网络健康中心") { appState.openNetworkHealthCenter() }
+            }
+        }
+        .sheet(isPresented: $isPresenting) {
+            VStack(spacing: 0) {
+                Text("HopWorld-Router")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                Divider()
+                RouterSettingsView()
+                    .formStyle(.grouped)
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("完成") { isPresenting = false }
+                }
+                .padding()
+            }
+            .frame(width: 500, height: 470)
         }
     }
 }
@@ -3516,6 +3715,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("sidebar.showConnectionCard") private var showConnectionCard = true
     @AppStorage("sidebar.showUsageCard") private var showUsageCard = true
+    @AppStorage("sidebar.showTrafficCard") private var showTrafficCard = false
 
     private var palette: SetPalette { SetPalette(scheme: colorScheme) }
 
@@ -3526,8 +3726,12 @@ struct SettingsView: View {
                 themeSettings
                 SetCard(title: "侧栏卡片", icon: "sidebar.left", palette: palette) {
                     Toggle("显示连接状态卡片", isOn: $showConnectionCard)
+                        .disabled(!showConnectionCard && showUsageCard && showTrafficCard)
                     Toggle("显示用量卡片", isOn: $showUsageCard)
-                    Text("开关立即生效并自动保存。测速和应用连通测试期间仍会显示进度。")
+                        .disabled(!showUsageCard && showConnectionCard && showTrafficCard)
+                    Toggle("显示流量监控", isOn: $showTrafficCard)
+                        .disabled(!showTrafficCard && showConnectionCard && showUsageCard)
+                    Text("最多显示两张卡片。已选两张时，先关闭一张再切换。测试期间仍会显示进度。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -3654,6 +3858,19 @@ struct SettingsView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
+
+            SetCard(
+                title: "HopWorld-Router",
+                icon: "network",
+                palette: palette,
+                helpText: """
+                将这台 Mac 与支持 HW-NET-1 的 HopWorld-Router 配对后，可以同步策略、选择出口地区，并查看 Router 测得的出口 IP。配对需要 Router 的 HTTPS 地址和管理员提供的一次性配对码。
+
+                目前网关隧道尚未接入，Mac 流量仍由原来的连接处理。只使用订阅节点时，可以略过此配置。
+                """
+            ) {
+                RouterSettingsEntry()
             }
 
             SetCard(title: "自动优选国家", icon: "globe", palette: palette) {
@@ -3873,6 +4090,10 @@ struct SettingsView: View {
                     )
                 }
 
+                Text("当前已连接时，到点的定时测速会推迟，断开后再测。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 if let last = appState.settings.lastScheduledTestAt {
                     Text("上次定时测速：\(last.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption2)
@@ -3921,11 +4142,18 @@ struct SettingsView: View {
                     ))
                     UsageHelpButton(
                         title: "自动应用连通说明",
-                        text: "关闭（默认）时，手动与后台测速完成后都不自动继续应用探测，自动优选只按测速延迟排序。开启后，测速结束会补测可用节点，并按应用优先顺序比较连通结果，再结合收藏偏好和延迟优选。也可在「应用连通 → 可用」中独立手动测试；进度显示在「测试仪表」。\n\n探测名单来自「路由 → 按应用代理」，增删请到那里；也可改用默认应用或自定义应用。只检查网址能否打开，不会启动应用，也不会改变哪些应用走代理。浏览器默认测 Google，没有对应网址的应用需要在「自定义应用」里填写。"
+                        text: "关闭（默认）时，手动与后台测速完成后都不自动继续应用探测，自动优选只按测速延迟排序。开启后，测速结束会补测可用节点，并按应用优先顺序比较连通结果，再结合收藏偏好和延迟优选。也可在「应用连通 → 可用」中独立手动测试；进度显示在「测试仪表」。\n\n探测名单来自「路由 → 按应用代理」，增删请到那里。来源为「按应用代理名单」时，可在应用连通里取消勾选，跳过其中若干应用。也可改用默认应用或自定义应用。只检查网址能否打开，不会启动应用，也不会改变哪些应用走代理。浏览器默认测 Google，没有对应网址的应用可在「按应用代理名单」来源下直接填写测试网址。"
                     )
                 }
                 if previewSettings.effectiveAppProbeSource == .custom {
                     InstalledAppProbeSettings(settings: Binding(
+                        get: { previewSettings },
+                        set: { updated in
+                            updateDraftSettings { $0.installedAppProbes = updated.installedAppProbes }
+                        }
+                    ))
+                } else if previewSettings.effectiveAppProbeSource == .rules {
+                    RuleAppProbeEndpointSettings(settings: Binding(
                         get: { previewSettings },
                         set: { updated in
                             updateDraftSettings { $0.installedAppProbes = updated.installedAppProbes }
@@ -5015,7 +5243,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let status = appState.connection.state.status
         if status == .connected {
             menu.addItem(actionItem("已连接 · 断开连接", #selector(disconnect(_:))))
-        } else if status == .connecting || appState.connection.isBusy {
+        } else if appState.offersCancelConnection {
             menu.addItem(actionItem("\(menuStatusLine) · 取消连接", #selector(disconnect(_:))))
         } else {
             menu.addItem(disabledItem(menuStatusLine))
@@ -5297,6 +5525,40 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 }
 
 
+/// 按应用代理名单里没有内置地址的应用，直接在当前来源填写探测网址。
+private struct RuleAppProbeEndpointSettings: View {
+    @Binding var settings: AppSettings
+
+    var body: some View {
+        let applications = settings.ruleApplicationsWithoutDefaultProbeEndpoint
+        if !applications.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("缺少测试地址的应用")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(applications) { application in
+                    let endpoint = settings.ruleAppProbeEndpoint(for: application)
+                    let probe = InstalledAppProbe(application: application, endpoint: endpoint)
+                    HStack {
+                        Text(application.name).frame(width: 100, alignment: .leading).lineLimit(1)
+                        TextField("https://应用服务地址", text: Binding(
+                            get: { settings.ruleAppProbeEndpoint(for: application) },
+                            set: { value in
+                                var updated = settings
+                                updated.setRuleAppProbeEndpoint(for: application, endpoint: value)
+                                settings = updated
+                            }
+                        ))
+                        if !endpoint.isEmpty, probe.target == nil {
+                            Text("请输入有效地址").font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct InstalledAppProbeSettings: View {
     @Binding var settings: AppSettings
     @State private var error: String?
@@ -5383,10 +5645,45 @@ private struct AppProbeNameTooltip: NSViewRepresentable {
     }
 }
 
+struct AppProbeResultIcons: View {
+    let targets: [AppProbeTarget]
+    let outcomes: [String: AppProbeOutcome]
+    var size: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(targets) { target in
+                AppProbeIcon(target: target, outcome: outcomes[target.id] ?? .untested, size: size)
+            }
+        }
+        .help(summary)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(summary)
+    }
+
+    private var summary: String {
+        targets.map { target in
+            "\(target.displayName)：\((outcomes[target.id] ?? .untested).label)"
+        }.joined(separator: "，")
+    }
+}
+
 struct AppProbeIcon: View {
     let target: AppProbeTarget
-    let passed: Bool
+    var outcome: AppProbeOutcome
     var size: CGFloat = 20
+
+    init(target: AppProbeTarget, passed: Bool, size: CGFloat = 20) {
+        self.target = target
+        self.outcome = passed ? .passed : .untested
+        self.size = size
+    }
+
+    init(target: AppProbeTarget, outcome: AppProbeOutcome, size: CGFloat = 20) {
+        self.target = target
+        self.outcome = outcome
+        self.size = size
+    }
 
     var body: some View {
         Group {
@@ -5404,11 +5701,21 @@ struct AppProbeIcon: View {
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
-        .saturation(passed ? 1 : 0)
-        .opacity(passed ? 1 : 0.4)
-        .overlay(AppProbeNameTooltip(text: target.displayName))
-        .accessibilityLabel("\(target.displayName)：\(passed ? "通过" : "未通过或未测试")")
-        .help(target.displayName)
+        .saturation(outcome == .passed ? 1 : 0)
+        .opacity(outcome == .passed ? 1 : 0.4)
+        .overlay(alignment: .bottomTrailing) {
+            if outcome == .failed {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: max(8, size * 0.48), weight: .bold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .orange)
+                    .offset(x: 2, y: 2)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(AppProbeNameTooltip(text: "\(target.displayName)：\(outcome.label)"))
+        .accessibilityLabel("\(target.displayName)：\(outcome.label)")
+        .help("\(target.displayName)：\(outcome.label)")
     }
 
     private static let applicationIcons = NSCache<NSString, NSImage>()

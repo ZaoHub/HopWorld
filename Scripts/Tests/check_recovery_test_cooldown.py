@@ -51,6 +51,11 @@ fixture = fixture.replace('var isTerminating = false', '''var isTerminating = fa
     var applicationRecoveryRetryAt: Date?
     var applicationHealthSwitchTask: Task<Void, Never>?
     var scheduledTestRunning = false
+    var scheduledTestHeldForConnection = false
+    var subscriptionRefreshInProgress = false
+    func subscriptionsRefreshedBeforeScheduledTest() -> [UUID] { [] }
+    func refreshSubscription(_ id: UUID, automatic: Bool, trustRecentInternetCheck: Bool, suppressFollowUpTests: Bool) async {}
+    func scheduledSubscriptionLabel() -> String { "all" }
     var connectionRequestGeneration = 0
     var connectionCountryCode: String?
     var connectionScopedNodes: [ProxyNode] { nodes }
@@ -65,12 +70,13 @@ fixture = fixture.replace('var isTerminating = false', '''var isTerminating = fa
     func nodesForScheduledOrScopedTest(scope: Int, subscriptionRaw: String) -> [ProxyNode] { nodes }
     func automaticallyRankedNodes(_ nodes: [ProxyNode]) -> [ProxyNode] { [] }
     func considerApplicationHealthSwitch() {}
-    func connect(to node: ProxyNode, restrictToCountry: String? = nil) async {}
+    func connect(to node: ProxyNode, restrictToCountry: String? = nil, userInitiated: Bool = true) async {}
 __RECOVERY__''')
 fixture = fixture.replace('__RECOVERY__', '\n'.join(declaration(app, signature) for signature in [
-    'private func recoverAutomatically(', 'private func runScheduledTestIfDue(',
+    'private func recoverAutomatically(', 'private func scheduledTestIsDue(', 'private func runScheduledTestIfDue(',
 ]))
 fixture += r'''
+extension Int { var displayName: String { "all" } }
 @main struct RecoveryChecks {
     @MainActor static var count = 0
     @MainActor static func check(_ condition: Bool, _ message: String) {
@@ -85,14 +91,15 @@ fixture += r'''
     }
     @MainActor static func main() async throws {
         let repeated = state()
-        repeated.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .country("SG"), source: .subscription(UUID()))
+        let selectedSource = NodeListFilter.Source.subscription(UUID())
+        repeated.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .country("SG"), source: selectedSource)
         var recoveryScopeObserved = false
         repeated.testManager.beforeNodeTest = {
             let filter = NodeListFilter.decode(repeated.settings.nodeListCategoryRaw)
-            recoveryScopeObserved = filter.source == .all && filter.scope == .country("SG")
+            recoveryScopeObserved = filter.source == selectedSource && filter.scope == .country("SG")
         }
         await repeated.recover()
-        check(recoveryScopeObserved, "recovery full test synchronizes all source before starting while preserving country filtering")
+        check(recoveryScopeObserved, "background recovery preserves the selected source and country")
         check(repeated.testManager.nodeTestRuns == 1, "an exhausted pass may request one initial full test")
         check(repeated.lastFullNodeTestAt != nil, "completed full recovery tests record their completion time")
         check(repeated.connection.automaticRecoveryPending && repeated.applicationRecoveryRetryAt != nil,
@@ -120,15 +127,15 @@ fixture += r'''
         await manual.scheduled()
         check(manual.testManager.nodeTestRuns == 1, "a newer persisted scheduled result also suppresses an overdue in-memory result")
         manual.settings.lastScheduledTestAt = Date().addingTimeInterval(-31 * 60)
-        manual.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .available, source: .subscription(UUID()))
+        manual.settings.nodeListCategoryRaw = NodeListFilter.encode(scope: .available, source: selectedSource)
         var scheduledScopeObserved = false
         manual.testManager.beforeNodeTest = {
             let filter = NodeListFilter.decode(manual.settings.nodeListCategoryRaw)
-            scheduledScopeObserved = filter.source == .all && filter.scope == .available
+            scheduledScopeObserved = filter.source == selectedSource && filter.scope == .available
         }
         await manual.scheduled()
         check(manual.testManager.nodeTestRuns == 2, "the scheduled test runs again after both freshness timestamps expire")
-        check(scheduledScopeObserved, "scheduled full test synchronizes all source before starting while preserving status filtering")
+        check(scheduledScopeObserved, "scheduled background testing preserves the selected source and status")
         check(manual.settings.lastScheduledTestAt != nil, "a completed scheduled test records its existing scheduled timestamp")
 
         let partial = state()

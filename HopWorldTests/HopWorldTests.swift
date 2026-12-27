@@ -18,6 +18,29 @@ final class ChineseCityCatalogTests: XCTestCase {
         ], regions: ["US.CA": ["California", "CA"], "US.IL": ["Illinois", "IL"], "CA.BC": ["British Columbia"]])
     }
 
+    func testExitAreaKeepsEnglishAndAppendsTheSameChineseCityName() {
+        let catalog = fixture()
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: "Canada", countryCode: "CA", region: nil, city: "Twin City", catalog: catalog),
+            "Canada（加拿大） · Twin City（丙城）")
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: "Canada", countryCode: "CA", region: "Twin City", city: "Twin City", catalog: catalog),
+            "Canada（加拿大） · Twin City（丙城）")
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: "Canada", countryCode: "CA", region: "British Columbia", city: "Unlisted", catalog: catalog),
+            "Canada（加拿大） · British Columbia · Unlisted")
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: "Canada", countryCode: "CA", region: nil, city: "Twin City", showChinese: false, catalog: catalog),
+            "Canada · Twin City")
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: "Canada", countryCode: "CA", region: nil, city: "Unlisted",
+                                              localizedCity: "测试城", catalog: catalog),
+            "Canada（加拿大） · Unlisted（测试城）")
+        XCTAssertEqual(
+            ExitMetadataLocalization.exitArea(country: nil, countryCode: nil, region: nil, city: nil, catalog: catalog),
+            "未知")
+    }
+
     func testCountryAndAdministrativeAreaDisambiguateNames() {
         let catalog = fixture()
         XCTAssertEqual(catalog.name(for: "Twin City", countryCode: "CA"), "丙城")
@@ -511,6 +534,15 @@ final class ExitIPTypeTests: XCTestCase {
         }
         XCTAssertNil(ExitIPTester.parseGeoJSON(Data(#"{"error":"rate limited"}"#.utf8)))
         XCTAssertNil(ExitIPTester.parseGeoJSON(Data("invalid".utf8)))
+        let fallback = try XCTUnwrap(ExitIPTester.parseGeoJSON(Data(#"{"ip":"107.149.136.11","country":"United States","country_iso":"US","latitude":37.751,"longitude":-97.822,"time_zone":"America/Chicago","asn":"AS54600"}"#.utf8)))
+        XCTAssertEqual(fallback.ip, "107.149.136.11")
+        XCTAssertNil(fallback.countryCode)
+        XCTAssertNil(fallback.latitude)
+        XCTAssertNil(fallback.timeZoneID)
+        let measured = try XCTUnwrap(ExitIPTester.parseGeoJSON(Data(#"{"ip":"107.149.136.11","country":"Malaysia","country_iso":"MY","city":"Kuala Lumpur","latitude":3.14,"longitude":101.69,"time_zone":"Asia/Kuala_Lumpur"}"#.utf8)))
+        XCTAssertEqual(measured.countryCode, "MY")
+        XCTAssertEqual(measured.city, "Kuala Lumpur")
+        XCTAssertEqual(measured.latitude, 3.14)
     }
 
     func testOldConnectionStateStillDecodesAndResetClearsType() throws {
@@ -1061,6 +1093,68 @@ final class MergeTests: XCTestCase {
         XCTAssertEqual(plan.resultingNodes[0].note, "office")
         XCTAssertEqual(plan.resultingNodes[0].uuid, incoming.uuid)
     }
+
+    func testSmartMergeReplacesRotatedPortAndDropsOlderCopies() throws {
+        var favorite = node("新加坡 01", server: "old.example", port: 1000)
+        favorite.isFavorite = true
+        favorite.note = "keep"
+        let older = node("新加坡 01", server: "older.example", port: 2000)
+        let unrelated = node("日本 01", server: "jp.example", port: 3000)
+        var incoming = node("新加坡 01", server: "new.example", port: 4000)
+        incoming.nodeFingerprint = NodeFingerprint.make(from: incoming)
+        let plan = SubscriptionMerger.buildPlan(
+            mode: .smartMerge,
+            oldNodes: [favorite, older, unrelated],
+            newNodes: [incoming],
+            missingLimit: 3,
+            mergeByName: true
+        )
+        XCTAssertEqual(plan.updatedCount, 1)
+        XCTAssertEqual(plan.addedCount, 0)
+        XCTAssertEqual(plan.removedCount, 1)
+        XCTAssertEqual(plan.resultingNodes.count, 2)
+        let kept = try XCTUnwrap(plan.resultingNodes.first { $0.name == "新加坡 01" })
+        XCTAssertEqual(kept.id, favorite.id)
+        XCTAssertEqual(kept.port, 4000)
+        XCTAssertEqual(kept.server, "new.example")
+        XCTAssertTrue(kept.isFavorite)
+        XCTAssertEqual(kept.note, "keep")
+        XCTAssertEqual(kept.lastTestStatus, .untested)
+        let japan = try XCTUnwrap(plan.resultingNodes.first { $0.name == "日本 01" })
+        XCTAssertEqual(japan.missingCount, 1)
+        XCTAssertFalse(japan.pendingRemoval)
+    }
+
+    func testSmartMergeKeepsDistinctServersWhenMergeByNameIsOff() {
+        let current = node("新加坡 01", server: "a.example", port: 1000)
+        let otherServer = node("新加坡 01", server: "b.example", port: 2000)
+        var incoming = node("新加坡 01", server: "c.example", port: 4000)
+        incoming.nodeFingerprint = NodeFingerprint.make(from: incoming)
+        let plan = SubscriptionMerger.buildPlan(
+            mode: .smartMerge,
+            oldNodes: [current, otherServer],
+            newNodes: [incoming],
+            missingLimit: 3
+        )
+        XCTAssertEqual(plan.addedCount, 1)
+        XCTAssertEqual(plan.updatedCount, 0)
+        XCTAssertEqual(plan.removedCount, 0)
+        XCTAssertEqual(plan.resultingNodes.count, 3)
+    }
+
+    func testLegacyZhuiEnablesMergeByNameOnce() {
+        var sub = Subscription(name: "追", originalURL: "https://example.test/sub")
+        XCTAssertNil(sub.mergeByName)
+        sub.enableMergeByNameIfLegacyZhui()
+        XCTAssertEqual(sub.mergeByName, true)
+        sub.name = "别的名字"
+        sub.enableMergeByNameIfLegacyZhui()
+        XCTAssertEqual(sub.mergeByName, true)
+        sub.mergeByName = false
+        sub.name = "追"
+        sub.enableMergeByNameIfLegacyZhui()
+        XCTAssertEqual(sub.mergeByName, false)
+    }
 }
 
 final class ParserTests: XCTestCase {
@@ -1281,6 +1375,38 @@ final class ParserTests: XCTestCase {
         }
     }
 
+    func testXrayOutboundsUseFlatSettings() throws {
+        let ports = XrayConfigBuilder.LocalPorts(socksHost: "127.0.0.1", socksPort: 10808, httpHost: "127.0.0.1", httpPort: 10809)
+        let nodes: [ProxyNode] = [
+            ProxyNode(name: "vless", protocolType: .vless, server: "example.com", port: 443,
+                      uuid: "11111111-1111-4111-8111-111111111111", flow: "xtls-rprx-vision", security: .tls),
+            ProxyNode(name: "vmess", protocolType: .vmess, server: "example.com", port: 443,
+                      uuid: "11111111-1111-4111-8111-111111111111", security: .tls),
+            ProxyNode(name: "trojan", protocolType: .trojan, server: "example.com", port: 443, password: "secret", security: .tls),
+            ProxyNode(name: "ss", protocolType: .shadowsocks, server: "example.com", port: 443,
+                      password: "secret", method: "aes-128-gcm"),
+            ProxyNode(name: "socks", protocolType: .socks5, server: "example.com", port: 1080,
+                      password: "pass", username: "user"),
+            ProxyNode(name: "http", protocolType: .http, server: "example.com", port: 8080,
+                      password: "pass", username: "user")
+        ]
+        for node in nodes {
+            let config = try XrayConfigBuilder.build(node: node, ports: ports, routingMode: .global)
+            let outbound = try XCTUnwrap((config["outbounds"] as? [[String: Any]])?.first { $0["tag"] as? String == "proxy" })
+            let settings = try XCTUnwrap(outbound["settings"] as? [String: Any], node.name)
+            XCTAssertNil(settings["vnext"], node.name)
+            XCTAssertNil(settings["servers"], node.name)
+            XCTAssertEqual(settings["address"] as? String, "example.com", node.name)
+            XCTAssertEqual(settings["port"] as? Int, node.port, node.name)
+        }
+        let vless = try XCTUnwrap((try XrayConfigBuilder.build(node: nodes[0], ports: ports, routingMode: .global)["outbounds"] as? [[String: Any]])?.first { $0["tag"] as? String == "proxy" }?["settings"] as? [String: Any])
+        XCTAssertEqual(vless["id"] as? String, "11111111-1111-4111-8111-111111111111")
+        XCTAssertEqual(vless["flow"] as? String, "xtls-rprx-vision")
+        let socks = XrayConfigBuilder.socksOutboundSettings(host: "127.0.0.1", port: 12003, user: "hopworld", password: "secret")
+        XCTAssertEqual(socks["user"] as? String, "hopworld")
+        XCTAssertNil(socks["servers"])
+    }
+
     func testTrojanParse() throws {
         let link = "trojan://password@example.com:443?security=tls&sni=example.com#HK"
         let node = try TrojanParser.parse(link)
@@ -1377,6 +1503,35 @@ final class Hysteria2ImportTests: XCTestCase {
         XCTAssertEqual(roundTrip.allowInsecure, true)
         XCTAssertThrowsError(try NodeLinkParser.parse("hysteria2://example.com:443"))
         XCTAssertThrowsError(try NodeLinkParser.parse("hysteria2://secret@example.com:443?obfs=salamander"))
+        XCTAssertThrowsError(try NodeLinkParser.parse("hysteria2://secret@example.com:443?obfs=other&obfs-password=x"))
+    }
+
+    func testSalamanderObfsAndPortHopping() throws {
+        let link = "hysteria2://secret@45.137.180.22:40006?sni=45.137.180.22&obfs=salamander&obfs-password=MLog68OYCOg4ZNDxywFF09cHOyJdLml7&mport=40000-40015&hop-interval=30#JP"
+        let node = try NodeLinkParser.parse(link)
+        XCTAssertEqual(node.hysteria2Options?.obfs, "salamander")
+        XCTAssertEqual(node.hysteria2Options?.obfsPassword, "MLog68OYCOg4ZNDxywFF09cHOyJdLml7")
+        XCTAssertEqual(node.hysteria2Options?.ports, "40000-40015")
+        XCTAssertEqual(node.hysteria2Options?.hopIntervalSeconds, 30)
+        XCTAssertTrue(SingBoxConnectionConfig.requiresSingBox(node))
+        let outbound = try SingBoxConnectionConfig.outbound(node)
+        XCTAssertEqual((outbound["obfs"] as? [String: Any])?["type"] as? String, "salamander")
+        XCTAssertEqual((outbound["obfs"] as? [String: Any])?["password"] as? String, "MLog68OYCOg4ZNDxywFF09cHOyJdLml7")
+        XCTAssertEqual(outbound["server_ports"] as? [String], ["40000:40015"])
+        XCTAssertEqual(outbound["hop_interval"] as? String, "30s")
+        let exported = try XCTUnwrap(ShareLinkExporter.makeShareLink(from: node))
+        let roundTrip = try NodeLinkParser.parse(exported)
+        XCTAssertEqual(roundTrip.hysteria2Options, node.hysteria2Options)
+
+        let yaml = """
+        proxies:
+          - { name: 🇯🇵日本·优化, server: 45.137.180.22, port: 40006, sni: 45.137.180.22, up: 0, down: 0, skip-cert-verify: false, ports: 40000-40015, hop-interval: 30, type: hysteria2, password: secret, obfs: salamander, obfs-password: MLog68OYCOg4ZNDxywFF09cHOyJdLml7 }
+        """
+        let clash = try ClashYAMLParser.parse(yaml)
+        XCTAssertEqual(clash.validNodes.count, 1)
+        XCTAssertEqual(clash.validNodes[0].hysteria2Options?.ports, "40000-40015")
+        XCTAssertEqual(clash.validNodes[0].hysteria2Options?.obfs, "salamander")
+        XCTAssertTrue(NodeConfigChecker.validate(clash.validNodes[0]).0)
     }
 
     func testCoreConfig() throws {
@@ -1578,6 +1733,14 @@ final class NodeFailureLoggingTests: XCTestCase {
         let singBox = "[ERROR] connection: open using outbound/hysteria2[proxy-2]: x509: unknown authority"
         XCTAssertEqual(NodeCoreFailure.reason(in: output + "\n" + singBox, outboundTag: "proxy-2"), "节点 TLS 证书校验失败")
         XCTAssertNil(NodeCoreFailure.reason(in: singBox, outboundTag: "proxy-20"))
+        let anytls = """
+        INFO [42 0ms] outbound/anytls[proxy-3]: outbound connection to example:443
+        ERROR [42 4ms] authentication failed
+        ERROR [99 1ms] outbound/hysteria2[proxy-4]: timeout: no recent network activity
+        """
+        XCTAssertEqual(NodeCoreFailure.reason(in: anytls, outboundTag: "proxy-3"), "节点认证失败（密码或用户不匹配）")
+        XCTAssertEqual(NodeCoreFailure.reason(in: anytls, outboundTag: "proxy-4"), "节点网络读写超时")
+        XCTAssertNil(NodeCoreFailure.reason(in: anytls, outboundTag: "proxy-5"))
     }
 
     func testCurlFailureCategories() {
@@ -1585,6 +1748,14 @@ final class NodeFailureLoggingTests: XCTestCase {
             diagnostic: "curl: (60) SSL: no alternative certificate subject name matches target host name 'chatgpt.com'"), "HTTPS 证书域名不匹配")
         XCTAssertEqual(ProxyHTTPTester.failureReason(status: 28, timedOut: false, timeout: 2), "HTTPS 探测超时（2 秒）")
         XCTAssertEqual(ProxyHTTPTester.failureReason(status: 35, timedOut: false, timeout: 2), "HTTPS/TLS 握手失败")
+        XCTAssertEqual(ProxyHTTPTester.failureReason(status: 35, timedOut: false, timeout: 2,
+            diagnostic: "curl: (35) Recv failure: Connection reset by peer"), "代理连接被重置（远端或中间网络）")
+        XCTAssertEqual(ProxyHTTPTester.failureReason(status: 35, timedOut: false, timeout: 2,
+            diagnostic: "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to www.gstatic.com:443"), "节点 TLS 握手被中断")
+        XCTAssertEqual(ProxyHTTPTester.failureReason(status: 35, timedOut: false, timeout: 2,
+            diagnostic: "curl: (35) tls: handshake failure"), "节点 TLS 握手被中断")
+        XCTAssertEqual(ProxyHTTPTester.failureReason(status: 56, timedOut: false, timeout: 2,
+            diagnostic: "curl: (56) connect: connection refused"), "节点端口拒绝连接")
         XCTAssertEqual(ProxyHTTPTester.failureReason(status: 60, timedOut: false, timeout: 2), "HTTPS 证书校验失败")
         XCTAssertEqual(ProxyHTTPTester.failureReason(status: 56, timedOut: false, timeout: 2), "连接中断或被重置")
     }
@@ -1706,7 +1877,7 @@ final class XrayUpdateTests: XCTestCase {
         )
     }
 
-    func testSpeedTestDropsHandshakeFromTheRate() {
+    func testSpeedTestDropsHandshakeFromTheRate() throws {
         XCTAssertEqual(LocalNetworkSpeedTest.mbps(bytes: 1_000_000, seconds: 1), 8, accuracy: 0.01)
         let short = LocalNetworkSpeedTest.paced(totalBytes: 1_000_000, elapsed: 1, warmupBytes: 100_000)
         XCTAssertEqual(short.bytes, 1_000_000)
@@ -1716,6 +1887,33 @@ final class XrayUpdateTests: XCTestCase {
         XCTAssertEqual(LocalNetworkSpeedTest.lines.map(\.name), ["上海电信", "清华镜像", "npmmirror", "中科大", "腾讯云", "华为云", "阿里云"])
         XCTAssertEqual(LocalNetworkSpeedTest.line(id: "tuna")?.uploadName, "上海电信")
         XCTAssertEqual(LocalNetworkSpeedTest.line(id: "sh-telecom")?.uploadName, "上海电信")
+        XCTAssertEqual(LocalNetworkSpeedTest.line(id: "sh-telecom")?.downloadURL.scheme, "https")
+        XCTAssertEqual(LocalNetworkSpeedTest.line(id: "tuna")?.downloadURL.scheme, "https")
+        XCTAssertEqual(LocalNetworkSpeedTest.line(id: "tuna")?.uploadURL.host, LocalNetworkSpeedTest.telecomHost)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertEqual(LocalNetworkSpeedTest.telecomScheme(until: nil, now: now), "https")
+        XCTAssertEqual(LocalNetworkSpeedTest.telecomScheme(until: now.addingTimeInterval(60), now: now), "http")
+        XCTAssertEqual(LocalNetworkSpeedTest.telecomScheme(until: now.addingTimeInterval(-60), now: now), "https")
+        let telecom = LocalNetworkSpeedTest.line(id: "sh-telecom")!.downloadURL
+        let plain = LocalNetworkSpeedTest.telecomURL(telecom, scheme: "http")
+        XCTAssertEqual(plain.scheme, "http")
+        XCTAssertEqual(plain.host, telecom.host)
+        XCTAssertEqual(plain.port, telecom.port)
+        let mirror = LocalNetworkSpeedTest.line(id: "tuna")!.downloadURL
+        XCTAssertEqual(LocalNetworkSpeedTest.telecomURL(mirror, scheme: "http").scheme, "https")
+        XCTAssertTrue(LocalNetworkSpeedTest.isTelecomTrustFailure(URLError(.secureConnectionFailed)))
+        XCTAssertTrue(LocalNetworkSpeedTest.isTelecomTrustFailure(URLError(.serverCertificateUntrusted)))
+        XCTAssertTrue(LocalNetworkSpeedTest.isTelecomTrustFailure(URLError(.serverCertificateHasBadDate)))
+        XCTAssertFalse(LocalNetworkSpeedTest.isTelecomTrustFailure(URLError(.timedOut)))
+        let suite = "HopWorldTests.telecomScheme"
+        let telecomDefaults = UserDefaults(suiteName: suite)!
+        telecomDefaults.removePersistentDomain(forName: suite)
+        LocalNetworkSpeedTest.rememberTelecomTrustFailure(at: now, defaults: telecomDefaults)
+        let until = try XCTUnwrap(LocalNetworkSpeedTest.telecomHTTPUntil(defaults: telecomDefaults))
+        XCTAssertEqual(until.timeIntervalSince(now), LocalNetworkSpeedTest.telecomHTTPFallback, accuracy: 1)
+        XCTAssertEqual(LocalNetworkSpeedTest.telecomScheme(until: until, now: now), "http")
+        LocalNetworkSpeedTest.rememberTelecomHTTPS(defaults: telecomDefaults)
+        XCTAssertNil(LocalNetworkSpeedTest.telecomHTTPUntil(defaults: telecomDefaults))
         var wave = LocalNetworkSpeedTest.SecondWave()
         XCTAssertFalse(wave.note(bytes: 100_000, elapsed: 0.4))
         XCTAssertTrue(wave.note(bytes: 1_000_000, elapsed: 1))
@@ -2486,6 +2684,10 @@ final class QuickSwitchCountsTests: XCTestCase {
         let blocked = ProxyNode(name: "US blocked", protocolType: .vless, server: "example.com", port: 443)
         settings.autoSelectExcludedCountryCodes = ["HK"]
         settings.temporarilyBlockedNodeIDs = [blocked.id]
+        // Node labels alone cannot establish an exit region when country filters are active.
+        XCTAssertEqual(settings.quickSwitchCounts(for: [available, filtered]).available, 0)
+        available.exitMetadata = NodeExitMetadata(ip: "192.0.2.1", countryCode: "US")
+        filtered.exitMetadata = NodeExitMetadata(ip: "192.0.2.2", countryCode: "HK")
         let counts = settings.quickSwitchCounts(for: [available, filtered, blocked])
         XCTAssertEqual(counts.available, 1)
         XCTAssertEqual(counts.filtered, 1)
@@ -3346,5 +3548,20 @@ final class OptionalChineseCityLibraryTests: XCTestCase {
         XCTAssertNil(catalog.name(for: "Historic", countryCode: "GB"))
         try Data("bad zip".utf8).write(to: directory.appendingPathComponent("cities500.zip"))
         XCTAssertThrowsError(try GeoNamesCityBuilder.build(in: directory))
+    }
+}
+
+final class ProviderTrafficTests: XCTestCase {
+    func testParsesSubscriptionUserInfoTotalAndRemaining() throws {
+        let header = "upload=4495121831; download=25748639442; total=214748364800; expire=1799234090"
+        let info = try XCTUnwrap(ProviderTraffic.parse(header: header))
+        XCTAssertEqual(info.total, 214_748_364_800)
+        XCTAssertEqual(info.remaining, 184_504_603_527)
+        XCTAssertEqual(ProviderTraffic.gigabyteText(info.total), "200 GB")
+        XCTAssertEqual(ProviderTraffic.gigabyteText(info.remaining), "171.83 GB")
+        XCTAssertEqual(ProviderTraffic.editingGigabytes(info.total), "200")
+        XCTAssertEqual(ProviderTraffic.bytes(fromGigabytes: 200), info.total)
+        XCTAssertEqual(info.expire, Date(timeIntervalSince1970: 1_799_234_090))
+        XCTAssertNil(ProviderTraffic.parse(header: "upload=1; download=2"))
     }
 }

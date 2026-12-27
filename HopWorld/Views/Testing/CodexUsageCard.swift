@@ -41,8 +41,16 @@ struct CodexUsageSnapshot: Codable, Sendable {
     }
     let rateLimits: Bucket
     let rateLimitsByLimitId: [String: Bucket]?
+    struct Day: Codable, Sendable {
+        let startDate: String
+        let tokens: Int64
+    }
     let rateLimitResetCredits: Resets?
     var accountID: String?
+    /// Raw Codex account id from the rate-limit response. Session files use this, not the email key above.
+    var billingAccountID: String?
+    /// Daily totals from account/usage/read. Nil until that call succeeds.
+    var dailyUsageBuckets: [Day]?
     var bucket: Bucket? {
         if let buckets = rateLimitsByLimitId, !buckets.isEmpty { return buckets["codex"] }
         return rateLimits
@@ -139,6 +147,7 @@ enum CodexUsageReader {
         let startedAt = Date()
         var stage = "启动 app-server"
         var accountID: String?
+        var snapshot: CodexUsageSnapshot?
         do {
         try process.run()
         let deadline = ProcessInfo.processInfo.systemUptime + timeoutInterval
@@ -188,6 +197,7 @@ enum CodexUsageReader {
                 guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                       let id = message["id"] as? Int else { continue }
                 if let error = message["error"] as? [String: Any] {
+                    if id == 4, let ready = snapshot { return ready }
                     let code = (error["code"] as? Int).map(String.init) ?? "未知"
                     let reason = safeDetail(error["message"] as? String ?? "无错误说明")
                     throw ReadError.failed("RPC code=\(code), message=\(reason)")
@@ -209,14 +219,29 @@ enum CodexUsageReader {
                     accountID = accountIdentifier(account)
                     stage = "account/rateLimits/read"
                     try send(["id": 3, "method": "account/rateLimits/read"])
-                } else if id == 3, let result = message["result"] {
+                } else if id == 3, let result = message["result"] as? [String: Any] {
                     stage = "解析用量响应"
-                    var snapshot = try JSONDecoder().decode(CodexUsageSnapshot.self, from: JSONSerialization.data(withJSONObject: result))
-                    snapshot.accountID = accountID
-                    return snapshot
+                    var decoded = try JSONDecoder().decode(CodexUsageSnapshot.self, from: JSONSerialization.data(withJSONObject: result))
+                    decoded.accountID = accountID
+                    if let billing = result["accountId"] as? String {
+                        let trimmed = billing.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty { decoded.billingAccountID = trimmed }
+                    }
+                    snapshot = decoded
+                    stage = "account/usage/read"
+                    try send(["id": 4, "method": "account/usage/read"])
+                } else if id == 4, var ready = snapshot {
+                    if let result = message["result"] as? [String: Any],
+                       let rows = result["dailyUsageBuckets"],
+                       let data = try? JSONSerialization.data(withJSONObject: rows),
+                       let days = try? JSONDecoder().decode([CodexUsageSnapshot.Day].self, from: data) {
+                        ready.dailyUsageBuckets = days.filter { $0.tokens >= 0 && !$0.startDate.isEmpty }
+                    }
+                    return ready
                 }
             }
         }
+        if let snapshot { return snapshot }
         let elapsed = Date().timeIntervalSince(startedAt)
         let exit = process.isRunning ? "仍在运行，输出流已结束" : "exit=\(process.terminationStatus), reason=\(process.terminationReason.rawValue)"
         throw ReadError.failed("\(elapsed >= 20 ? "达到 20 秒读取超时" : "未收到完整响应")，\(exit)")
@@ -242,6 +267,64 @@ enum CodexUsageReader {
             }
             throw ReadError.failed("stage=\(stage), elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startedAt)))s, executable=\(path), \(detail)")
         }
+    }
+}
+
+/// Recent rate-limit reads. Session files do not store these, so the statistics sheet keeps its own series.
+enum CodexQuotaSampleStore {
+    private static let storageKey = "usageCard.codexQuotaSamples.v1"
+    private static let retention: TimeInterval = 8 * 24 * 3600
+    private struct Sample: Codable {
+        var timestamp: Date
+        var accountID: String
+        var fiveHourUsedPercent: Double?
+        var fiveHourResetsAt: Date?
+        var weeklyUsedPercent: Double?
+        var weeklyResetsAt: Date?
+
+        var observation: CodexResetObservation {
+            CodexResetObservation(timestamp: timestamp, accountID: accountID, limitID: "codex",
+                                  fiveHourResetsAt: fiveHourResetsAt, fiveHourUsedPercent: fiveHourUsedPercent,
+                                  weeklyResetsAt: weeklyResetsAt, weeklyUsedPercent: weeklyUsedPercent)
+        }
+    }
+
+    static func record(_ snapshot: CodexUsageSnapshot, at date: Date = Date(),
+                       store: UserDefaults? = Bundle.main.bundleIdentifier == nil ? nil : .standard) {
+        guard let store,
+              let accountID = snapshot.billingAccountID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !accountID.isEmpty else { return }
+        let fiveHour = snapshot.window(minutes: 300)
+        let weekly = snapshot.window(minutes: 10_080)
+        guard fiveHour?.usedPercent.isFinite == true || weekly?.usedPercent.isFinite == true else { return }
+        let sample = Sample(timestamp: date, accountID: accountID,
+                            fiveHourUsedPercent: fiveHour?.usedPercent, fiveHourResetsAt: fiveHour?.resetsAt.map(Date.init(timeIntervalSince1970:)),
+                            weeklyUsedPercent: weekly?.usedPercent, weeklyResetsAt: weekly?.resetsAt.map(Date.init(timeIntervalSince1970:)))
+        var samples = load(store)
+        if let last = samples.last, last.accountID == accountID,
+           last.fiveHourUsedPercent == fiveHour?.usedPercent,
+           last.weeklyUsedPercent == weekly?.usedPercent {
+            if date.timeIntervalSince(last.timestamp) < 30 { return }
+            // Repeated idle polls must not evict actual usage from the bounded history.
+            if last.observation.isIdle(minutes: 300), sample.observation.isIdle(minutes: 300),
+               last.weeklyResetsAt == sample.weeklyResetsAt { return }
+        }
+        samples.append(sample)
+        let cutoff = date.addingTimeInterval(-retention)
+        samples = samples.filter { $0.timestamp >= cutoff }.suffix(400).map { $0 }
+        guard let data = try? JSONEncoder().encode(samples) else { return }
+        store.set(data, forKey: storageKey)
+    }
+
+    static func observations(store: UserDefaults? = .standard) -> [CodexResetObservation] {
+        guard let store else { return [] }
+        return load(store).map(\.observation)
+    }
+
+    private static func load(_ store: UserDefaults) -> [Sample] {
+        guard let data = store.data(forKey: storageKey),
+              let samples = try? JSONDecoder().decode([Sample].self, from: data) else { return [] }
+        return samples
     }
 }
 
@@ -321,6 +404,7 @@ final class CodexUsageMonitor: ObservableObject {
             updatedAt = Date()
             message = nil
             persistUsage()
+            CodexQuotaSampleStore.record(result, at: updatedAt ?? Date())
             onSnapshot?(result)
         } catch {
             guard proxyConnected else { return }
@@ -391,6 +475,7 @@ struct CodexUsageCard: View {
     @State private var showReserveExplanation = false
     @State private var flipAngle = 0.0
     @State private var isFlipping = false
+    @State private var didPrepareUsageCard = false
     @AppStorage("usageCard.cursorFace") private var cursorFace = false
     @AppStorage("usageCard.frontProvider") private var frontProvider = "codex"
     @AppStorage("usageCard.backProvider") private var backProvider = "cursor"
@@ -539,7 +624,12 @@ struct CodexUsageCard: View {
                 } else if isCodexFace && monitor.awaitingNodeConfirmation {
                     Text("节点确认后获取用量")
                 } else if isCodexFace && !monitor.proxyConnected {
-                    Text("连接代理后获取用量")
+                    if let updated = activeUpdatedAt {
+                        Text("上次更新")
+                        Text(updated, style: .time)
+                    } else {
+                        Text("连接代理后获取用量")
+                    }
                 } else if activeMessage != nil {
                     Text("更新失败，请重试。")
                 } else if let updated = activeUpdatedAt {
@@ -582,8 +672,14 @@ struct CodexUsageCard: View {
         .sheet(isPresented: $showSettings) { settingsView }
         .sheet(isPresented: $showStatistics) {
             CodexTokenStatisticsView(
-                fiveHourResetsAt: monitor.snapshot?.window(minutes: 300)?.resetsAt,
-                weeklyResetsAt: monitor.snapshot?.window(minutes: 10_080)?.resetsAt,
+                fiveHourResetsAt: monitor.snapshot?.window(minutes: 300).flatMap { $0.usedPercent > 0 ? $0.resetsAt : nil },
+                weeklyResetsAt: monitor.snapshot?.window(minutes: 10_080).flatMap { $0.usedPercent > 0 ? $0.resetsAt : nil },
+                proxyURL: monitor.proxyURL,
+                cachedDailyTokens: (monitor.snapshot?.dailyUsageBuckets ?? []).map {
+                    CodexAccountDailyTokens(startDate: $0.startDate, tokens: $0.tokens)
+                },
+                cachedAccountID: monitor.snapshot?.billingAccountID,
+                canReadLiveUsage: monitor.proxyConnected && !monitor.awaitingNodeConfirmation,
                 availableHeight: statisticsHeight
             )
         }
@@ -627,19 +723,17 @@ struct CodexUsageCard: View {
             .padding(20).frame(width: 340)
         }
         .task {
-            normalizeDistinctProviders()
-            syncProviderMonitors()
-            await refreshEnabledProviderMonitors()
+            // 卡片第一次出现时，同步改用量状态会落在界面刷新里。
+            await Task.yield()
+            guard !didPrepareUsageCard else { return }
+            didPrepareUsageCard = true
+            await prepareUsageProviders()
         }
         .onChange(of: frontProvider) { _ in
-            normalizeDistinctProviders()
-            syncProviderMonitors()
-            Task { await refreshEnabledProviderMonitors() }
+            Task { await prepareUsageProviders() }
         }
         .onChange(of: backProvider) { _ in
-            normalizeDistinctProviders()
-            syncProviderMonitors()
-            Task { await refreshEnabledProviderMonitors() }
+            Task { await prepareUsageProviders() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refreshEnabledProviderMonitors() }
@@ -723,6 +817,12 @@ struct CodexUsageCard: View {
     private func syncProviderMonitors() {
         cursorMonitor.isMonitoringEnabled = usesProvider("cursor")
         claudeMonitor.isMonitoringEnabled = usesProvider("claude")
+    }
+
+    private func prepareUsageProviders() async {
+        normalizeDistinctProviders()
+        syncProviderMonitors()
+        await refreshEnabledProviderMonitors()
     }
 
     private func refreshEnabledProviderMonitors() async {
